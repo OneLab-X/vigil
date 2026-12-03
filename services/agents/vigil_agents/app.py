@@ -18,7 +18,7 @@ from .providers import ModelConfig, ProviderError, make_provider
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 log = logging.getLogger("vigil.agents")
-app = FastAPI(title="Vigil Agent Worker", version="0.1.0")
+app = FastAPI(title="Vigil Agent Worker", version="0.2.0")
 _tasks: set[asyncio.Task] = set()
 MAX_CONCURRENT = int(os.environ.get("VIGIL_AGENT_CONCURRENCY", "4"))
 _sem = asyncio.Semaphore(MAX_CONCURRENT)

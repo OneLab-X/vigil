@@ -6,7 +6,7 @@
 cd deploy/cloud/azure
 cat > terraform.tfvars <<'EOF'
 subscription_id = "00000000-0000-0000-0000-000000000000"
-vigil_version   = "0.1.0"
+vigil_version   = "0.2.0"
 admin_email     = "you@example.com"
 admin_name      = "Your Name"
 org_name        = "Example Org"
