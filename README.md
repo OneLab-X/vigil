@@ -49,10 +49,10 @@ On a fresh Linux VM — Ubuntu 22.04/24.04, Debian 12, RHEL/Alma/Rocky 9 or Amaz
 Azure or anywhere else; 2 vCPU / 4 GiB minimum, 4 vCPU / 8 GiB recommended, 50 GiB disk:
 
 ```bash
-curl -fsSL https://github.com/OneLab-X/vigil/releases/download/v0.1.0/get.sh | sudo bash -s -- --version 0.1.0
+curl -fsSL https://github.com/OneLab-X/vigil/releases/download/v0.2.0/get.sh | sudo bash -s -- --version 0.2.0
 ```
 
-Prefer to read it first? `curl -fsSLO …/get.sh && less get.sh && sudo bash get.sh --version 0.1.0`.
+Prefer to read it first? `curl -fsSLO …/get.sh && less get.sh && sudo bash get.sh --version 0.2.0`.
 
 `get.sh` installs Docker if needed, downloads the checksum-verified release bundle into `/opt/vigil`, generates secrets
 locally, pulls the signed images, starts everything behind health checks, creates the first owner with a one-time

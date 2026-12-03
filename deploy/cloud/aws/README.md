@@ -6,7 +6,7 @@
 cd deploy/cloud/aws
 cat > terraform.tfvars <<'EOF'
 region        = "us-east-1"
-vigil_version = "0.1.0"
+vigil_version = "0.2.0"
 admin_email   = "you@example.com"
 admin_name    = "Your Name"
 org_name      = "Example Org"

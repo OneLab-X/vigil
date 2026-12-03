@@ -15,7 +15,7 @@ variable "name" {
 
 variable "vigil_version" {
   type        = string
-  description = "Vigil release to install, e.g. 0.1.0 (never 'latest')"
+  description = "Vigil release to install, e.g. 0.2.0 (never 'latest')"
   validation {
     condition     = can(regex("^[0-9]+\\.[0-9]+\\.[0-9]+$", var.vigil_version))
     error_message = "must be X.Y.Z"

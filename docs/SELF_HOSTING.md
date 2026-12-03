@@ -138,7 +138,7 @@ Configuration lives in `/opt/vigil/.env` (release install) or `deploy/.env` (sou
 
 | Section | Variable | Default | Description |
 |---|---|---|---|
-| Release | `VIGIL_VERSION` | `0.1.0` | Installed Vigil version; images are pinned to it. Changed only by upgrade/rollback. |
+| Release | `VIGIL_VERSION` | `0.2.0` | Installed Vigil version; images are pinned to it. Changed only by upgrade/rollback. |
 | Release | `COMPOSE_PROJECT_NAME` | `vigil` | Docker Compose project name (prefix of container and volume names). |
 | Images | `VIGIL_IMAGE_REGISTRY` | `ghcr.io/onelab-x` | Registry for release images (vigil-api, vigil-web, vigil-agents), always pinned to VIGIL_VERSION. Point it at a mirror that preserves cosign signatures (e.g. `cosign copy`) for restricted networks. |
 | Images | `VIGIL_INSTALL_MODE` | *(empty)* | source = build images from a git checkout, release = pull prebuilt images. Empty = auto-detect. |

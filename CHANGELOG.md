@@ -6,6 +6,12 @@ Release notes for each GitHub release are taken from the matching section of thi
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-04
+
+Campaign intelligence release: detect, correlate, reconstruct, investigate and respond to coordinated attack
+campaigns. Defaults keep current behaviour (legacy correlation, behavioural rules disabled, inventory off). Database
+migrations `0010`–`0015` run automatically on upgrade.
+
 ### Added
 - Campaign intelligence, phase 1 — entity foundation. Every ingested event now yields typed entities (`ip`,
   `netblock`, `asn`, `principal`, `access_key`, `user_agent_fp`, `path_template`, `resource`, `account`) stored in the
@@ -134,5 +140,6 @@ First public release.
   of real project identifiers. Existing local dev databases keep their old demo tenant; `pnpm db:seed` now creates
   tenant slug `example`.
 
-[Unreleased]: https://github.com/OneLab-X/vigil/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/OneLab-X/vigil/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/OneLab-X/vigil/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/OneLab-X/vigil/releases/tag/v0.1.0
