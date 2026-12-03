@@ -357,6 +357,23 @@ demo campaign producing a valid v2 contract.
 **Acceptance:** on the eval set (P8) grounding-violation rate 0 for accepted verdicts; fabricated-evidence injection
 tests all rejected.
 
+**As built (feat/campaign-p5-investigation):**
+- Broker tools return `{field, value}` for identities so the per-run masker tokenizes them like event fields; masked
+  runs verified to leak no IPs/identities from any of the four tools. `get_entity_links` returns three sample events per
+  link (counted as retrieved, so they can be cited). `get_campaign_timeline` samples evenly across the span (≤ 300).
+- Contract v2 = v1 + `contract_version: 2`, `observations`, `hypotheses`, `unknowns`, `techniques`, `objective_assessment`
+  (`basis_hypotheses` are indexes), `campaign_assessment` (`basis_link_ids`), `automation_assessment`
+  (`cited_features` keyed by feature name). Schema union tries v2 first.
+- ATT&CK validation uses a bundled curated parent-id list (`packages/core/src/investigation/attack.ts`, mirrored in
+  Python) — a subset, not the full matrix; sub-techniques pass when the parent is listed.
+- Hedge-word lint on observations; attribution lint on summary, hypotheses, objectives and automation basis, allowed
+  when the name appears in a retrieved event's user agent. The Python worker enforces the same rules (except
+  attribution) so the model can repair before submitting.
+- Agent definitions upgrade on PROMPT_VERSION change: new version = latest + 1, keeping model, budgets, enabled flag
+  and the tenant's tool removals, plus NEW_TOOLS.
+- Not built: verifying that `cited_features` values equal what `get_behavior_profile` returned (names are validated,
+  values are not).
+
 ---
 
 ## Phase 6 — Exposure & attack paths (predictive, evidence-based)

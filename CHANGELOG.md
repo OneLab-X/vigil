@@ -42,6 +42,14 @@ Release notes for each GitHub release are taken from the matching section of thi
   linked" panel with reject / split / merge. The incident list shows kind, stage and actor count and filters by kind.
   Campaign incidents need several actors of one kind (≥ 2 IPs, identities or keys). The demo organization uses
   campaign correlation and includes a distributed reconnaissance campaign. Migration `0013`.
+- Campaign intelligence, phase 5 — evidence-grounded campaign investigation. New allowlisted, masked broker tools
+  `get_campaign_graph`, `get_entity_links`, `get_campaign_timeline` and `get_behavior_profile` (triage gets the graph
+  and behaviour profile). Investigation contract v2 adds observations, hypotheses (confidence, support, would
+  confirm / refute), unknowns, evidence-backed ATT&CK techniques, objective, coordination and a behaviour-only
+  automation assessment; v1 results remain accepted. Grounding now also rejects unretrieved events in any section,
+  foreign correlation links, speculation stated as fact, unknown technique ids and naming a model, vendor or agent
+  framework. Prompt version `2026-12-03.1`; existing agent definitions are upgraded automatically (model, budgets and
+  tool choices kept, campaign tools added). The verdict panel shows Observed / Hypothesised / Unknown side by side.
 - Optional offline ASN enrichment: mount an ip2asn TSV dataset with `VIGIL_IPINTEL_FILE`; Vigil never looks IPs up
   online.
 - `vigil-admin backfill-entities [--since ISO] [--org SLUG]` and `vigil-admin compute-prevalence [--org SLUG]`.

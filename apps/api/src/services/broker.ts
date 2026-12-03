@@ -2,7 +2,7 @@ import { z } from "zod";
 import { and, desc, eq, gte, ilike, inArray, isNull, lte, or, sql, gt, type SQL } from "drizzle-orm";
 import { RuleDefinitionSchema, redactDeep, isConnectorId, listConnectors } from "@vigil/core";
 import {
-  approvalRequests, cloudResources, detectionRules, entities, findings, incidentEntities, incidentEvents, incidentNotes, incidents, investigationRuns,
+  approvalRequests, behaviorBaselines, cloudResources, detectionRules, entities, findings, incidentEntities, incidentEvents, incidentLinks, incidentNotes, incidents, investigationRuns,
   investigationToolCalls, investigationVerdicts, rawEventReferences, securityEvents, securityKnowledge, withTenant, type Db, type Tx,
 } from "@vigil/db";
 import { verifyToken } from "../lib/crypto.js";
@@ -10,6 +10,7 @@ import { ApiError } from "../lib/errors.js";
 import { audit } from "../lib/audit.js";
 import { blobStore } from "../lib/blobstore.js";
 import { loadMasker, sealMaskState } from "../lib/run-masking.js";
+import { incidentGraph, incidentSummary, incidentTimeline } from "./campaign.js";
 
 export interface RunToken { run_id: string; tenant_id: string; role: string; tools: string[]; exp: number }
 
@@ -173,6 +174,89 @@ export const TOOLS: Record<string, ToolDef> = {
       return { data: rows.map((k) => ({ knowledge_id: k.id, kind: k.kind, key: k.key, title: k.title, body: k.body, version: k.version, owner: k.owner, expires_at: k.expiresAt })), eventIds: [] };
     },
   },
+  // ---------- campaign tools (phase 5) ----------
+  get_campaign_graph: {
+    schema: z.object({}).strict(),
+    async run({ tx, incidentId }) {
+      const [g, s] = await Promise.all([incidentGraph(tx, incidentId), incidentSummary(tx, incidentId)]);
+      const FIELD: Record<string, string> = { ip: "source_ip", principal: "principal", resource: "resource_id" };
+      return {
+        data: {
+          summary: s?.summary ?? null, kind: s?.kind ?? null, truncated: g.truncated,
+          detections: g.nodes.filter((n: any) => n.kind === "finding").map((n: any) => ({ node: n.id, rule_id: n.ruleId, title: n.label, severity: n.severity, stage: n.stage, events: n.eventCount, linked_by: n.linkDecision })),
+          // {field, value} so the run's masker tokenizes identities exactly as in event views
+          entities: g.nodes.filter((n: any) => n.kind === "entity").map((n: any) => ({
+            node: n.id, entity_type: n.type, field: FIELD[n.type] ?? n.type, value: n.value, events: n.events,
+            share_of_actors: n.attributes?.prevalence ?? null, client_class: n.attributes?.ua_class ?? null, network_org: n.attributes?.org ?? null,
+          })),
+          edges: g.edges.map((e) => ({ from: e.from, to: e.to, kind: e.kind, link_reason: !!e.linking })),
+        },
+        eventIds: [],
+      };
+    },
+  },
+  get_entity_links: {
+    schema: z.object({ include_rejected: z.boolean().default(false) }).strict(),
+    async run({ tx, incidentId }, a) {
+      const rows = await tx.select({ l: incidentLinks, title: findings.title, ruleId: detectionRules.ruleId, evIds: findings.eventIds })
+        .from(incidentLinks).innerJoin(findings, eq(findings.id, incidentLinks.findingId)).innerJoin(detectionRules, eq(detectionRules.id, findings.ruleId))
+        .where(eq(incidentLinks.incidentId, incidentId)).orderBy(incidentLinks.createdAt).limit(300);
+      const kept = rows.filter((r) => a.include_rejected || !r.l.rejectedAt);
+      // three sample events per linked detection, so a hypothesis can cite events as well as the link
+      const sampleIds = [...new Set(kept.flatMap((r) => (r.evIds as string[]).slice(0, 3)))];
+      const evs = sampleIds.length ? await tx.select().from(securityEvents).where(inArray(securityEvents.id, sampleIds)) : [];
+      const byId = new Map(evs.map((e) => [e.id, e]));
+      return {
+        data: kept.map((r) => ({
+          link_id: r.l.id, decision: r.l.decision, score: r.l.score, rejected: !!r.l.rejectedAt, detection: { finding_id: r.l.findingId, rule_id: r.ruleId, title: r.title },
+          reasons: (r.l.reasons as Array<Record<string, any>>).map((x) => x.kind === "shared_entity"
+            ? { kind: x.kind, strength: x.strength, weight: x.weight, entity_type: x.entity?.type, field: ({ ip: "source_ip", principal: "principal", resource: "resource_id" } as Record<string, string>)[x.entity?.type] ?? x.entity?.type, value: x.entity?.value, label: x.entity?.label ?? null, share_of_actors: x.prevalence ?? null }
+            : x),
+          sample_events: (r.evIds as string[]).slice(0, 3).map((id) => byId.get(id)).filter(Boolean).map((e) => agentEventView(e!)),
+        })),
+        eventIds: evs.map((e) => e.id),
+      };
+    },
+  },
+  get_behavior_profile: {
+    schema: z.object({}).strict(),
+    async run({ tx, incidentId }) {
+      const rows = await tx.select({ f: findings, ruleId: detectionRules.ruleId, name: detectionRules.name }).from(findings).innerJoin(detectionRules, eq(detectionRules.id, findings.ruleId))
+        .where(and(eq(findings.incidentId, incidentId), sql`${findings.details}->>'kind' = 'behavior'`)).limit(100);
+      const scopes = [...new Set(rows.map((r) => (r.f.details as any).scope).filter(Boolean))] as string[];
+      const bl = scopes.length ? await tx.select().from(behaviorBaselines).where(inArray(behaviorBaselines.scope, scopes)) : [];
+      return {
+        data: {
+          note: "Behavioural features describe how an actor behaved (tempo, regularity, breadth, adaptation). They never identify a tool, model or vendor.",
+          profiles: rows.map((r) => {
+            const d = r.f.details as any;
+            return { finding_id: r.f.id, rule_id: r.ruleId, rule: r.name, actor: r.f.groupKey, window_start: d.window_start, window_end: d.window_end, events_in_window: d.events_in_window,
+              features: d.features, conditions: d.conditions, matched: d.matched, min_matched: d.min_matched };
+          }),
+          baselines: bl.map((b) => ({ scope: b.scope, feature: b.feature, median: b.median, mad: b.mad, samples: b.samples, window_days: b.windowDays })),
+        },
+        eventIds: [],
+      };
+    },
+  },
+  get_campaign_timeline: {
+    schema: z.object({ limit: z.number().int().min(10).max(300).default(150) }).strict(),
+    async run({ tx, incidentId }, a) {
+      const t = await incidentTimeline(tx, incidentId);
+      // even sample across the whole span so a long campaign is not just its first minutes
+      const step = Math.max(1, Math.ceil(t.events.length / a.limit));
+      const sample = t.events.filter((_, i) => i % step === 0).slice(0, a.limit);
+      const actorView = (x: string) => x.startsWith("ip:") ? { field: "source_ip", value: x.slice(3) } : x.startsWith("principal:") ? { field: "principal", value: x.slice(10) } : { field: "actor", value: x };
+      return {
+        data: {
+          truncated: t.truncated, total_events: t.events.length, sampled: sample.length, stages: t.stages, gaps: t.gaps,
+          lanes: t.lanes.map((l) => ({ ...actorView(l.actor), events: l.events })),
+          events: sample.map((e) => ({ event_id: e.id, event_timestamp: e.ts, actor: actorView(e.actor), action: e.label, status: e.status, succeeded: e.succeeded, stage: e.stage, rule_id: e.ruleId })),
+        },
+        eventIds: sample.map((e) => e.id),
+      };
+    },
+  },
   create_investigation_note: {
     schema: z.object({ body: z.string().min(1).max(4000) }).strict(),
     async run({ tx, tenantId, incidentId, runId }, a) {
@@ -198,7 +282,7 @@ export const TOOLS: Record<string, ToolDef> = {
 };
 
 export const ROLE_TOOLS: Record<string, string[]> = {
-  detection_analyst: ["get_case_context", "search_events", "get_event_details", "get_identity_activity", "search_approved_security_knowledge", "create_investigation_note"],
+  detection_analyst: ["get_case_context", "search_events", "get_event_details", "get_identity_activity", "search_approved_security_knowledge", "create_investigation_note", "get_campaign_graph", "get_behavior_profile"],
   investigation_analyst: Object.keys(TOOLS),
 };
 

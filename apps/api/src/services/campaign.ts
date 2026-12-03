@@ -126,11 +126,24 @@ export async function incidentTimeline(tx: Tx, incidentId: string) {
       left join findings f on f.id = ie.finding_id left join detection_rules r on r.id = f.rule_id
     where ie.incident_id = ${incidentId}::uuid order by se.event_timestamp, se.id limit ${MAX_TIMELINE_EVENTS + 1}`)) as unknown as Array<Record<string, any>>;
   const truncated = rows.length > MAX_TIMELINE_EVENTS;
+  // An event shared by several detections is attached once (under the first); its stage is the furthest stage of any
+  // detection that includes it, so it does not depend on attachment order.
+  const fs = await tx.select({ eventIds: findings.eventIds, mitre: detectionRules.mitre, ruleId: detectionRules.ruleId }).from(findings)
+    .innerJoin(detectionRules, eq(detectionRules.id, findings.ruleId)).where(eq(findings.incidentId, incidentId));
+  const best = new Map<string, { stage: Stage | null; ruleId: string }>();
+  for (const f of fs) {
+    const st = ruleStage(f.mitre as any);
+    for (const id of f.eventIds as string[]) {
+      const cur = best.get(id);
+      if (!cur || stageIndex(st) > stageIndex(cur.stage)) best.set(id, { stage: st, ruleId: f.ruleId });
+    }
+  }
   const evs = rows.slice(0, MAX_TIMELINE_EVENTS).map((r) => {
     const actor = r.principal ? `principal:${r.principal}` : r.source_ip ? `ip:${r.source_ip}` : r.user_agent ? `ua:${derivedOf({ userAgent: r.user_agent } as DetectableEvent).uaFp}` : "unknown";
-    const stage = ruleStage(r.mitre);
+    const b = best.get(r.id);
+    const stage = b ? b.stage : ruleStage(r.mitre);
     return {
-      id: r.id as string, ts: new Date(r.event_timestamp).toISOString(), actor, findingId: r.finding_id as string | null, ruleId: r.rule_id as string | null,
+      id: r.id as string, ts: new Date(r.event_timestamp).toISOString(), actor, findingId: r.finding_id as string | null, ruleId: (b?.ruleId ?? r.rule_id) as string | null,
       stage, succeeded: !!r.succeeded, label: r.action ?? (r.http_method && r.url_path ? `${r.http_method} ${r.url_path}` : r.normalized_event_type), status: r.http_status ?? r.status,
     };
   });

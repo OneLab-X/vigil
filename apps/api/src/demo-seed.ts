@@ -136,6 +136,7 @@ await drainOnce(db, 500);
 const ATTACKER = "198.51.100.77";
 const incidents = (await o.get("/incidents?limit=100")).items as any[];
 const brute = incidents.find((i) => i.primaryEntity?.value === ATTACKER && i.kind !== "campaign");
+const campaign = incidents.find((i) => i.kind === "campaign");
 const handled = new Set<string>();
 for (let round = 0; round < 4; round++) {
   for (const run of runs.filter((r) => !handled.has(r.run_id))) {
@@ -143,11 +144,47 @@ for (let round = 0; round < 4; round++) {
     const ctx = await tool(run, "get_case_context");
     const ev = ctx?.events?.[0];
     if (run.role === "detection_analyst") {
-      const isBrute = run.case_id === brute?.caseId;
+      const isBrute = run.case_id === brute?.caseId || run.case_id === campaign?.caseId;
       await internal(`/runs/${run.run_id}/result`, run.run_token, { status: "succeeded", usage: { ...usage, input_tokens: 6_200, output_tokens: 400, cost_usd: 0.004 }, output: {
         should_investigate: isBrute, priority: isBrute ? "high" : "medium",
         rationale: isBrute ? "Repeated failed logins followed by a success from the same source IP." : "Pattern matches the rule but no follow-on activity; leaving for analyst review.",
         related_event_ids: ev ? [ev.event_id] : [] } });
+    } else if (run.role === "investigation_analyst" && run.case_id === campaign?.caseId) {
+      // campaign case: contract v2 — observed / hypothesised / unknown, techniques, objective, coordination, behaviour
+      const links = await tool(run, "get_entity_links");
+      const tl = await tool(run, "get_campaign_timeline", { limit: 60 });
+      await tool(run, "get_behavior_profile");
+      const attach = links.filter((l: any) => l.decision === "attach");
+      const enumEv = attach.find((l: any) => l.detection.rule_id === "VGL-BHV-001")?.sample_events[0] ?? links[0].sample_events[0];
+      const iamLink = links.find((l: any) => l.detection.rule_id === "VGL-BHV-006");
+      const secretLink = links.find((l: any) => l.detection.rule_id === "VGL-BHV-005");
+      const iamEv = iamLink?.sample_events[0], secretEv = secretLink?.sample_events[0];
+      const ipLinks = attach.filter((l: any) => l.detection.rule_id === "VGL-BHV-001").map((l: any) => l.link_id);
+      await internal(`/runs/${run.run_id}/result`, run.run_token, { status: "succeeded", usage, output: {
+        case_id: run.case_id, verdict: "likely", severity: "high", confidence: 0.75, contract_version: 2,
+        summary: "Eight rotating source addresses with one client enumerated account ids, then a service account called from one of those addresses explored IAM and read secrets.",
+        timeline: [{ timestamp: enumEv.event_timestamp, description: "Sequential account-id enumeration begins", event_id: enumEv.event_id }, ...(iamEv ? [{ timestamp: iamEv.event_timestamp, description: "IAM exploration by the service account", event_id: iamEv.event_id }] : [])],
+        entities: { ips: [], principals: [], resources: [] },
+        evidence: [{ event_id: enumEv.event_id, claim: "Account-id request from the enumeration phase" }, ...(secretEv ? [{ event_id: secretEv.event_id, claim: "Secret store access by the service account" }] : [])],
+        contradictory_evidence: [], impact_assessment: { outcome: "unknown", scope: "account API and project IAM / Secret Manager", data_exposure: "possible" },
+        recommended_actions: [{ action: "Disable the service account key and rotate the secrets it read", rationale: "Secrets were accessed after reconnaissance", priority: "urgent" },
+          { action: "Rate-limit /api/v1/accounts/{id} per client fingerprint, not only per IP", rationale: "Per-IP limits were sidestepped by rotation", priority: "high" }],
+        requires_human_approval: true,
+        observations: [
+          { statement: "Eight source addresses requested sequential /api/v1/accounts ids with the same client, one after another", event_ids: tl.events.slice(0, 3).map((e: any) => e.event_id) },
+          ...(iamEv ? [{ statement: "The service account listed roles and service accounts and read IAM policy from an enumeration address", event_ids: [iamEv.event_id] }] : []),
+        ],
+        hypotheses: [
+          { statement: "One operator rotated source addresses to stay under per-address rate limits", confidence: 0.75, supporting_event_ids: [enumEv.event_id], supporting_link_ids: ipLinks.slice(0, 5), would_confirm: "the same session or credential used from several addresses", would_refute: "unrelated clients that share a NAT gateway" },
+          ...(iamLink ? [{ statement: "The service account credential was obtained and used by the same operator", confidence: 0.6, supporting_event_ids: iamEv ? [iamEv.event_id] : [], supporting_link_ids: [iamLink.link_id], would_confirm: "key creation or download outside the deployment pipeline", would_refute: "a scheduled job that normally runs from that address" }] : []),
+        ],
+        unknowns: [{ question: "Were the secrets used or exfiltrated?", why_unknown: "no egress or downstream access logs are connected", data_needed: "VPC flow logs and access logs of the systems those secrets unlock" }],
+        techniques: [{ mitre_id: "T1595.003", name: "Wordlist Scanning", evidence_event_ids: [enumEv.event_id] }, ...(iamEv ? [{ mitre_id: "T1069.003", name: "Cloud Groups", evidence_event_ids: [iamEv.event_id] }] : []),
+          ...(secretEv ? [{ mitre_id: "T1555.006", name: "Cloud Secrets Management Stores", evidence_event_ids: [secretEv.event_id] }] : [])],
+        objective_assessment: { likely_objectives: ["obtain credentials to reach data behind the account API"], basis_hypotheses: iamLink ? [0, 1] : [0], stage: "credential_access", confidence: 0.55 },
+        campaign_assessment: { coordinated: "likely", actor_count: 9, basis_link_ids: ipLinks.slice(0, 5) },
+        automation_assessment: { assessment: "machine_like", basis: "Requests ~2 s apart with no timing variation, walking sequential ids across three endpoints", cited_features: { interarrival_cv: 0, enumeration_score: 1, request_rate_per_min: 24 } },
+      } });
     } else if (run.role === "investigation_analyst" && run.case_id === brute?.caseId) {
       const hits = await tool(run, "search_events", { filters: { source_ip: ATTACKER, http_status: 200 }, start: range.start });
       const success = hits.events[0];

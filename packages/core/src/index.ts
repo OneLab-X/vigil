@@ -18,6 +18,7 @@ export * from "./connectors/secrets.js";
 export * from "./connectors/registry.js";
 export * from "./connectors/builtin.js";
 export * from "./investigation/contract.js";
+export * from "./investigation/attack.js";
 export * from "./fixtures/synthetic.js";
 export * from "./fixtures/scenarios.js";
 export * from "./fixtures/azure.js";
