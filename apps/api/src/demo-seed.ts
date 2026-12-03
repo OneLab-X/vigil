@@ -14,7 +14,7 @@ import fs from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
 import { sql } from "drizzle-orm";
-import { buildDemoCampaign, buildScenarios, normalizeCloudTrail, normalizeGcpEntry, type CloudConnector } from "@vigil/core";
+import { buildDemoCampaign, buildScenarios, gcpSnapshot, awsSnapshot, normalizeCloudTrail, normalizeGcpEntry, GCP_INVENTORY_FIXTURE, AWS_INVENTORY_FIXTURE, type CloudConnector } from "@vigil/core";
 import { tenants, withTenant } from "@vigil/db";
 import { buildApp } from "./app.js";
 import { closeDb, getDb } from "./db.js";
@@ -61,6 +61,10 @@ const fixture = (provider: "gcp" | "aws"): CloudConnector => ({
   },
   normalize(raw, sourceType) {
     return provider === "gcp" ? normalizeGcpEntry(raw as any, { projectId: "example-project", sourceType }) : normalizeCloudTrail(raw as any, { sourceType });
+  },
+  // configuration inventory (exposure / attack paths) from recorded fixtures
+  async collectInventory() {
+    return provider === "gcp" ? gcpSnapshot("example-project", GCP_INVENTORY_FIXTURE.resources, GCP_INVENTORY_FIXTURE.policies, GCP_INVENTORY_FIXTURE.customRoles) : awsSnapshot("111122223333", AWS_INVENTORY_FIXTURE);
   },
   async getCheckpoint() { return null; }, async saveCheckpoint() {}, async disconnect() {},
 });
@@ -122,12 +126,14 @@ for (const r of (await o.get("/detection-rules?limit=500")).items as Array<{ id:
 }
 const gcp = (await o.post("/cloud-connections", { provider: "gcp", displayName: "example-project", projectId: "example-project", authMode: "adc" })).connection;
 await o.post(`/cloud-connections/${gcp.id}/test`);
+await o.patch(`/cloud-connections/${gcp.id}/inventory`, { enabled: true });
 for (const s of (await o.get(`/cloud-connections/${gcp.id}/sources`)).discovered) {
   const src = (await o.post(`/cloud-connections/${gcp.id}/sources`, { sourceType: s.sourceType, name: s.name, filter: s.filter })).source;
   await o.post("/ingestion/jobs", { logSourceId: src.id, ...range });
 }
 const aws = (await o.post("/cloud-connections", { provider: "aws", displayName: "prod-aws", accountId: "111122223333", roleArn: "arn:aws:iam::111122223333:role/vigil-reader", regions: ["us-east-1"] })).connection;
 await o.post(`/cloud-connections/${aws.id}/test`);
+await o.patch(`/cloud-connections/${aws.id}/inventory`, { enabled: true });
 const ct = (await o.post(`/cloud-connections/${aws.id}/sources`, { sourceType: "aws_cloudtrail_management", name: "CloudTrail management events", filter: null })).source;
 await o.post("/ingestion/jobs", { logSourceId: ct.id, ...range });
 await drainOnce(db, 500);

@@ -363,6 +363,24 @@ Ingestion queries `SELECT * FROM Log WHERE … SINCE <ms> UNTIL <ms> LIMIT MAX` 
 that returns the 5,000-row cap (or times out) is halved and re-queried, so nothing is silently truncated; overlap
 from the scheduler is removed by `messageId` / content-hash dedupe.
 
+### Exposure inventory (optional)
+
+For **Exposure** and the incident **Attack paths** tab, turn on **Inventory** on a GCP, AWS or Azure connection
+(Connections → Inventory → Turn on). Vigil then reads, once a day, which identities hold which permissions and which
+resources exist — nothing else, and never writes. Grant these read-only roles first:
+
+| Cloud | Grant to Vigil's reader | APIs read |
+|---|---|---|
+| Google Cloud | `roles/cloudasset.viewer` and `roles/iam.securityReviewer` on the project | Cloud Asset Inventory `searchAllResources`, `searchAllIamPolicies`; IAM `roles.get` for custom roles |
+| AWS | AWS-managed `SecurityAudit` policy on the Vigil read role | IAM `GetAccountAuthorizationDetails` |
+| Azure | `Reader` on the subscription | Azure Resource Graph (`resources`, `authorizationresources`) |
+
+Paths are computed from configuration and labelled "reachable per configuration as of <time>". Anything Vigil cannot
+evaluate — IAM conditions, deny statements, AWS SCPs / permission boundaries / resource policies, GCP organization
+policies, Azure deny assignments and Key Vault access policies — marks a path **uncertain**. Tag a resource
+`crown-jewel=true` (GCP label, AWS tag or Azure tag) to treat it as a sensitive target. Azure role assignments use Entra
+object ids, so they match incident identities only when those are object ids.
+
 ## 9. Operations
 
 | Task | Release install | Source install |

@@ -11,6 +11,7 @@ import { audit } from "../lib/audit.js";
 import { blobStore } from "../lib/blobstore.js";
 import { loadMasker, sealMaskState } from "../lib/run-masking.js";
 import { incidentGraph, incidentSummary, incidentTimeline } from "./campaign.js";
+import { incidentExposure } from "./exposure.js";
 
 export interface RunToken { run_id: string; tenant_id: string; role: string; tools: string[]; exp: number }
 
@@ -254,6 +255,26 @@ export const TOOLS: Record<string, ToolDef> = {
           events: sample.map((e) => ({ event_id: e.id, event_timestamp: e.ts, actor: actorView(e.actor), action: e.label, status: e.status, succeeded: e.succeeded, stage: e.stage, rule_id: e.ruleId })),
         },
         eventIds: sample.map((e) => e.id),
+      };
+    },
+  },
+  get_exposure_paths: {
+    schema: z.object({ limit: z.number().int().min(1).max(30).default(15) }).strict(),
+    async run({ tx, incidentId }, a) {
+      const r = await incidentExposure(tx, incidentId);
+      const who = (k: string) => (/@|^arn:|^[0-9a-f-]{36}$/.test(k) ? { field: "principal", value: k } : { field: "resource_id", value: k });
+      return {
+        data: {
+          note: "Paths are computed from collected cloud configuration (reachable per configuration as of the snapshot time). They show what the identities in this case COULD reach, not what happened. Uncertain hops involve conditions, deny statements or policies Vigil cannot evaluate.",
+          identities_matched: r.matchedIdentities.map((k) => who(k)), snapshots: r.snapshots,
+          paths: r.paths.slice(0, a.limit).map((p) => ({
+            start: who(p.start), target: { ...who(p.target.key), kind: p.target.kind, name: p.target.name }, goal: p.goal, uncertain: p.uncertain, as_of: p.asOf, provider: p.provider,
+            hops: p.hops.map((h) => ({ edge: h.edge, from: who(h.from), to: who(h.to), capability: h.capability ?? null, via: h.via, uncertain: h.uncertain })),
+            achieved_hops: (p as any).achievedHops ?? 0, next_stage: (p as any).next?.stage ?? null, next_control: (p as any).next?.control?.title ?? null,
+          })),
+          next_steps: r.nextSteps,
+        },
+        eventIds: [],
       };
     },
   },

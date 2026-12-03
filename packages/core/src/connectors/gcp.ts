@@ -1,4 +1,6 @@
 import { GoogleAuth, type AuthClient } from "google-auth-library";
+import { gcpSnapshot, type GcpIamPolicyResult, type GcpResourceResult } from "../exposure/gcp.js";
+import type { InventorySnapshot } from "../exposure/types.js";
 import { execFile } from "node:child_process";
 import { z } from "zod";
 import { promisify } from "node:util";
@@ -92,6 +94,8 @@ export function gcpKnownSources(projectId: string): Omit<DiscoveredSource, "avai
     { sourceType: "gcp_vpc_flow", name: "VPC Flow Logs", filter: `logName="${p}/compute.googleapis.com%2Fvpc_flows"`, description: "Sampled network flows (must be enabled per subnet)", recommended: false },
   ];
 }
+
+const INVENTORY_MAX_PAGES = 40;
 
 export class GcpConnector implements CloudConnector {
   readonly provider = "gcp" as const;
@@ -254,6 +258,38 @@ export class GcpConnector implements CloudConnector {
   }
 
   /**
+   * Inventory via Cloud Asset Inventory (searchAllResources + searchAllIamPolicies) and IAM roles.get for custom roles.
+   * Needs roles/cloudasset.viewer and roles/iam.securityReviewer on the project. Read-only; page-capped.
+   */
+  async collectInventory(): Promise<InventorySnapshot> {
+    const base = `https://cloudasset.googleapis.com/v1/projects/${encodeURIComponent(this.cfg.projectId)}`;
+    const warnings: string[] = [];
+    const pages = async <T>(method: string, key: string): Promise<T[]> => {
+      const out: T[] = [];
+      let token: string | undefined;
+      for (let i = 0; i < INVENTORY_MAX_PAGES; i++) {
+        const r = await this.request<Record<string, any>>("GET", `${base}:${method}?pageSize=500${token ? `&pageToken=${encodeURIComponent(token)}` : ""}`);
+        out.push(...((r[key] ?? []) as T[]));
+        token = r.nextPageToken;
+        if (!token) return out;
+      }
+      warnings.push(`${method}: stopped after ${INVENTORY_MAX_PAGES} pages; inventory is partial`);
+      return out;
+    };
+    const resources = await pages<GcpResourceResult>("searchAllResources", "results");
+    const policies = await pages<GcpIamPolicyResult>("searchAllIamPolicies", "results");
+    const custom = [...new Set(policies.flatMap((p) => (p.policy?.bindings ?? []).map((b) => b.role)).filter((r) => /^(projects|organizations)\/[^/]+\/roles\//.test(r)))];
+    const customRoles: Record<string, string[]> = {};
+    for (const role of custom.slice(0, 200)) {
+      try { customRoles[role] = (await this.request<{ includedPermissions?: string[] }>("GET", `https://iam.googleapis.com/v1/${role}`)).includedPermissions ?? []; }
+      catch (e) { warnings.push(`custom role ${role} could not be read (${(e as Error).message.slice(0, 120)}); its permissions are not evaluated`); }
+    }
+    const snap = gcpSnapshot(this.cfg.projectId, resources, policies, customRoles);
+    snap.warnings.unshift(...warnings);
+    return snap;
+  }
+
+  /**
    * Commands a customer admin runs to enable near-real-time streaming. Vigil never executes these:
    * sink creation is a privileged, customer-approved setup step.
    */
@@ -381,6 +417,7 @@ export const gcpConnectorDefinition: ConnectorDefinition<GcpConfig, GcpCredentia
     };
   },
   sourceSetupInstructions: (c, s) => GcpConnector.streamingSetupInstructions(c.projectId, s.filter ?? "", "serviceAccount:vigil-reader@PROJECT.iam.gserviceaccount.com"),
+  inventory: { roles: "roles/cloudasset.viewer and roles/iam.securityReviewer on the project", apis: "Cloud Asset API (searchAllResources, searchAllIamPolicies), IAM roles.get" },
   auditSourcePrefixes: ["gcp_audit"],
   formHelp: "Grant the reading principal roles/logging.viewer (and optionally roles/logging.privateLogViewer). Never upload service-account keys.",
 };

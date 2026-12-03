@@ -164,3 +164,28 @@ route(connectionRoutes, "get", "/ingestion/jobs", { summary: "List ingestion job
     const rows = await tx.select().from(ingestionJobs).where(query.logSourceId ? eq(ingestionJobs.logSourceId, query.logSourceId) : undefined).orderBy(desc(ingestionJobs.createdAt)).limit(query.limit).offset(query.offset);
     return c.json({ items: rows });
   }));
+
+// ---------- exposure inventory (opt-in, read-only) ----------
+route(connectionRoutes, "patch", "/cloud-connections/{id}/inventory", {
+  summary: "Turn read-only configuration inventory (identities, grants, trusts, resources) on or off for a connection", tags: ["connections"], params: IdParam,
+  body: z.object({ enabled: z.boolean() }),
+}, async (c, { params, body }) =>
+  tenantTx(c, "connections:write", async (tx, a) => {
+    const [conn] = await tx.select().from(cloudConnections).where(eq(cloudConnections.id, params.id));
+    if (!conn) throw notFound("connection");
+    if (body.enabled && !getConnector(conn.provider)?.inventory) throw badRequest(`connector ${conn.provider} does not support inventory`);
+    await tx.update(cloudConnections).set({ inventoryEnabled: body.enabled }).where(eq(cloudConnections.id, conn.id));
+    await a.audit({ action: body.enabled ? "inventory.enabled" : "inventory.disabled", targetType: "cloud_connection", targetId: conn.id });
+    if (body.enabled) await pgQueue.enqueue(tx, a.tenantId, "inventory", { connectionId: conn.id }, { idempotencyKey: `inventory:${conn.id}:enable:${Date.now()}` });
+    return c.json({ ok: true, inventory: getConnector(conn.provider)?.inventory ?? null });
+  }));
+
+route(connectionRoutes, "post", "/cloud-connections/{id}/inventory/run", { summary: "Collect an inventory snapshot now (queued)", tags: ["connections"], params: IdParam }, async (c, { params }) =>
+  tenantTx(c, "connections:write", async (tx, a) => {
+    const [conn] = await tx.select().from(cloudConnections).where(eq(cloudConnections.id, params.id));
+    if (!conn) throw notFound("connection");
+    if (!conn.inventoryEnabled) throw badRequest("inventory is not enabled for this connection");
+    await pgQueue.enqueue(tx, a.tenantId, "inventory", { connectionId: conn.id }, { idempotencyKey: `inventory:${conn.id}:manual:${Date.now()}` });
+    await a.audit({ action: "inventory.requested", targetType: "cloud_connection", targetId: conn.id });
+    return c.json({ ok: true, queued: true });
+  }));

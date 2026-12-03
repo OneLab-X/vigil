@@ -414,6 +414,24 @@ uncertain propagation); connector inventory fixture tests; RLS tests.
 recommendation; no write permission appears in any documented role; inventory failures degrade gracefully (feature
 hidden, health reported).
 
+**As built (feat/campaign-p6-exposure):**
+- No `assets` / `asset_edges` tables: an `inventory_snapshots` row holds the reduced graph as JSON (assets with
+  ancestor scopes, capability grants, trusts, memberships, public exposures, warnings); paths are computed on read.
+  Last 10 snapshots per connection kept; a failed collection is recorded and the last good snapshot stays in use.
+  `cloud_connections.inventory_enabled` (opt-in); job `inventory` daily per connection + on enable / run-now.
+- Capability classes: read_data, write_data, secret_read, iam_admin, credential_create, impersonate, compute_exec,
+  logging_admin, network_admin, key_admin. Classification is table-driven (GCP predefined roles + custom-role
+  permissions, AWS action globs, Azure role names / actions). Unknown roles → no capability + warning.
+- Uncertain: GCP conditions, unknown roles; AWS Condition / NotAction / NotResource / any Deny on the principal,
+  wildcard resources, account-root trusts; Azure conditions. SCPs, permission boundaries, resource policies, org
+  policies, deny assignments, Key Vault access policies and GCP group expansion are not evaluated (warnings).
+- Engine: BFS ≤ 4 hops over memberships, trusts and impersonate/credential_create grants on principals; goals by
+  asset kind (+ `crown-jewel` label/tag); best path per (start, target, goal), certain before uncertain. Campaign
+  overlay marks hops achieved by identity, resource or observed capability (credential discovery → secret_read) and
+  returns the next hop's stage and a provider-specific control.
+- Azure principals are object ids (no Graph lookup), so they rarely match incident UPNs. AWS public exposure (bucket
+  policies) not collected. Live adapters tested only against fakes of the APIs.
+
 ---
 
 ## Phase 7 — Human-controlled defensive response

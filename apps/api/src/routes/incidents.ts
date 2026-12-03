@@ -13,6 +13,7 @@ import { getDb } from "../db.js";
 import { startAgentRun } from "../services/investigation.js";
 import { enqueueIncidentAlert } from "../services/notifications.js";
 import { incidentGraph, incidentSummary, incidentTimeline } from "../services/campaign.js";
+import { incidentExposure, tenantExposure } from "../services/exposure.js";
 import { ACTIVE_STATUSES, mergeIncidents, rejectLink, replayCorrelation, splitFindings } from "../services/correlation.js";
 import { SEVERITY_ORDER, type Severity } from "@vigil/core";
 
@@ -262,3 +263,13 @@ route(incidentRoutes, "get", "/incidents/{id}/timeline", { summary: "Actor swim-
     if (!inc) throw notFound("incident");
     return c.json(await incidentTimeline(tx, params.id));
   }));
+
+route(incidentRoutes, "get", "/incidents/{id}/exposure", { summary: "Attack paths from the identities this incident used to crown-jewel assets, per the latest configuration inventory, with the next plausible stage and the control that cuts it", tags: ["exposure"], params: IdParam }, async (c, { params }) =>
+  tenantTx(c, "read", async (tx) => {
+    const [inc] = await tx.select({ id: incidents.id }).from(incidents).where(eq(incidents.id, params.id));
+    if (!inc) throw notFound("incident");
+    return c.json(await incidentExposure(tx, params.id));
+  }));
+
+route(incidentRoutes, "get", "/exposure", { summary: "Exposure posture: public exposures and identities that can reach account administration or secrets, per the latest inventory of each connection", tags: ["exposure"] }, async (c) =>
+  tenantTx(c, "read", async (tx) => c.json(await tenantExposure(tx))));

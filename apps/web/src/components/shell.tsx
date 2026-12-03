@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import * as React from "react";
 import {
-  LayoutDashboard, ShieldAlert, Search, Cloud, ListChecks, Bot, BookOpen, ShieldCheck, Gauge, ScrollText, Settings, Moon, Sun, LogOut, Radar, Activity,
+  LayoutDashboard, ShieldAlert, Search, Cloud, ListChecks, Bot, BookOpen, ShieldCheck, Gauge, ScrollText, Settings, Moon, Sun, LogOut, Radar, Activity, Route,
 } from "lucide-react";
 import { api, setCsrf, useApi } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -13,6 +13,7 @@ const NAV: Array<{ href: string; label: string; icon: React.ElementType; perm?: 
   { href: "/", label: "Overview", icon: LayoutDashboard },
   { href: "/incidents", label: "Incidents", icon: ShieldAlert },
   { href: "/events", label: "Event Explorer", icon: Search },
+  { href: "/exposure", label: "Exposure", icon: Route },
   { href: "/connections", label: "Connections", icon: Cloud },
   { href: "/rules", label: "Detection Rules", icon: ListChecks },
   { href: "/investigations", label: "AI Investigations", icon: Bot },

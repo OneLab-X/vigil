@@ -63,6 +63,8 @@ export const sessions = pgTable("sessions", {
 
 // ---------- cloud connectivity ----------
 export const cloudConnections = pgTable("cloud_connections", {
+  /** opt-in read-only configuration inventory (migration 0014) */
+  inventoryEnabled: boolean("inventory_enabled").notNull().default(false),
   id: id(),
   tenantId: tenantId(),
   /** connector id from the registry (gcp | aws | …); validated by the app, not a DB enum (migration 0008) */
@@ -261,6 +263,23 @@ export const behaviorBaselines = pgTable("behavior_baselines", {
   windowDays: integer("window_days").notNull(),
   computedAt: timestamp("computed_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [primaryKey({ columns: [t.tenantId, t.scope, t.feature] })]);
+
+// ---------- exposure inventory (migration 0014) ----------
+/** Read-only configuration inventory snapshot (InventorySnapshot from packages/core/src/exposure). */
+export const inventorySnapshots = pgTable("inventory_snapshots", {
+  id: id(),
+  tenantId: tenantId(),
+  connectionId: uuid("connection_id").notNull().references(() => cloudConnections.id, { onDelete: "cascade" }),
+  provider: text("provider").notNull(),
+  account: text("account").notNull(),
+  source: text("source").notNull(),
+  status: text("status").notNull(), // succeeded | failed
+  error: text("error"),
+  counts: jsonb("counts").notNull().default({}),
+  warnings: jsonb("warnings").notNull().default([]),
+  snapshot: jsonb("snapshot"),
+  collectedAt: timestamp("collected_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("inventory_snapshots_conn_idx").on(t.tenantId, t.connectionId, t.collectedAt)]);
 
 // ---------- detection ----------
 export const detectionRules = pgTable("detection_rules", {

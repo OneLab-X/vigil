@@ -14,9 +14,9 @@ import { pgQueue } from "../lib/queue.js";
 import { ROLE_TOOLS, type RunToken } from "./broker.js";
 import { getMaskingDefault, resolveRunModel, type MaskingMode } from "./models.js";
 
-export const PROMPT_VERSION = "2026-12-03.1";
+export const PROMPT_VERSION = "2026-12-03.2";
 /** Tools introduced with this prompt version; added to tenants' existing definitions on upgrade. */
-export const NEW_TOOLS = ["get_campaign_graph", "get_entity_links", "get_behavior_profile", "get_campaign_timeline"];
+export const NEW_TOOLS = ["get_campaign_graph", "get_entity_links", "get_behavior_profile", "get_campaign_timeline", "get_exposure_paths"];
 export type AgentRole = "detection_analyst" | "investigation_analyst";
 
 const DEFAULT_MODEL = { provider: process.env.VIGIL_DEFAULT_MODEL_PROVIDER ?? "gemini", name: process.env.VIGIL_DEFAULT_MODEL ?? "gemini-4-argon" };

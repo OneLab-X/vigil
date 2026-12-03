@@ -50,6 +50,16 @@ Release notes for each GitHub release are taken from the matching section of thi
   foreign correlation links, speculation stated as fact, unknown technique ids and naming a model, vendor or agent
   framework. Prompt version `2026-12-03.1`; existing agent definitions are upgraded automatically (model, budgets and
   tool choices kept, campaign tools added). The verdict panel shows Observed / Hypothesised / Unknown side by side.
+- Campaign intelligence, phase 6 — exposure and attack paths. Opt-in, read-only configuration inventory per cloud
+  connection (GCP Cloud Asset Inventory, AWS IAM GetAccountAuthorizationDetails, Azure Resource Graph), collected daily
+  and on demand into immutable snapshots (migration `0014`). Permissions are reduced to capability classes (secret
+  read, data read/write, IAM admin, impersonation, credential creation, code execution, logging/network admin, key
+  use); anything Vigil cannot evaluate marks a path uncertain. A bounded path engine shows what a campaign's identities
+  could reach (e.g. impersonate a deployer, then administer the project), which hops the incident already exercised,
+  the next plausible stage and the preventive control that cuts it. New **Exposure** page (public exposure, account
+  admins, secret readers, indirect paths), incident **Attack paths** tab, endpoints `GET /exposure`,
+  `GET /incidents/{id}/exposure`, `PATCH /cloud-connections/{id}/inventory`, `POST /cloud-connections/{id}/inventory/run`,
+  and agent tool `get_exposure_paths` (prompt `2026-12-03.2`). Vigil never changes the cloud.
 - Optional offline ASN enrichment: mount an ip2asn TSV dataset with `VIGIL_IPINTEL_FILE`; Vigil never looks IPs up
   online.
 - `vigil-admin backfill-entities [--since ISO] [--org SLUG]` and `vigil-admin compute-prevalence [--org SLUG]`.

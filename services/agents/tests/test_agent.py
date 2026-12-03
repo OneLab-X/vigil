@@ -159,5 +159,5 @@ def test_v2_objective_basis_must_exist():
 
 def test_campaign_tools_documented():
     from vigil_agents.agent import TOOL_DOCS
-    for t in ["get_campaign_graph", "get_entity_links", "get_behavior_profile", "get_campaign_timeline"]:
+    for t in ["get_campaign_graph", "get_entity_links", "get_behavior_profile", "get_campaign_timeline", "get_exposure_paths"]:
         assert t in TOOL_DOCS and TOOL_DOCS[t][1]["additionalProperties"] is False

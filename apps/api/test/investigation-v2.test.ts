@@ -62,7 +62,7 @@ describe("agent definitions", () => {
     const defs = await tx((t) => t.select().from(agentDefinitions).where(eq(agentDefinitions.role, "investigation_analyst")));
     const v4 = defs.find((d) => d.version === 4)!;
     expect(v4).toMatchObject({ promptVersion: PROMPT_VERSION, modelName: "tenant-choice", maxSteps: 9 });
-    expect((v4.allowedTools as string[]).sort()).toEqual(["get_behavior_profile", "get_campaign_graph", "get_campaign_timeline", "get_case_context", "get_entity_links", "get_event_details", "search_events"].sort());
+    expect((v4.allowedTools as string[]).sort()).toEqual(["get_behavior_profile", "get_campaign_graph", "get_campaign_timeline", "get_case_context", "get_entity_links", "get_event_details", "get_exposure_paths", "search_events"].sort());
     // restore defaults for the rest of the suite
     await tx(async (t) => { await t.delete(agentDefinitions); await ensureAgentDefinitions(t, T.tenantId); });
   });

@@ -72,6 +72,8 @@ export interface ConnectorDefinition<C = any, S = any> {
   auditSourcePrefixes: string[];
   /** short guidance rendered under the "Add connection" form */
   formHelp?: string;
+  /** read-only configuration inventory for exposure analysis (opt-in per connection) */
+  inventory?: { roles: string; apis: string };
   /** reserved for push ingestion (webhooks, Event Hubs, log forwarding) — not implemented yet */
   streaming?: { supported: false };
 }

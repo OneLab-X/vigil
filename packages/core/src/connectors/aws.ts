@@ -1,6 +1,9 @@
 import { STSClient, AssumeRoleCommand, GetCallerIdentityCommand } from "@aws-sdk/client-sts";
 import { CloudTrailClient, LookupEventsCommand } from "@aws-sdk/client-cloudtrail";
 import { CloudWatchLogsClient, DescribeLogGroupsCommand, FilterLogEventsCommand } from "@aws-sdk/client-cloudwatch-logs";
+import { IAMClient, GetAccountAuthorizationDetailsCommand, type GetAccountAuthorizationDetailsCommandOutput } from "@aws-sdk/client-iam";
+import { awsSnapshot, type AwsAuthDetails } from "../exposure/aws.js";
+import type { InventorySnapshot } from "../exposure/types.js";
 import type { CanonicalEvent } from "../types.js";
 import { normalizeCloudTrail, type CloudTrailRecord } from "../normalize/aws.js";
 import { withRetry } from "./retry.js";
@@ -42,7 +45,9 @@ export class AwsConnector implements CloudConnector {
   readonly provider = "aws" as const;
   private creds: { accessKeyId: string; secretAccessKey: string; sessionToken: string; expiration: Date } | null = null;
 
-  constructor(private readonly cfg: AwsConnectionConfig, private readonly checkpoints?: CheckpointStore, private readonly sts = new STSClient({ region: cfg.regions[0] ?? "us-east-1" })) {
+  constructor(private readonly cfg: AwsConnectionConfig, private readonly checkpoints?: CheckpointStore, private readonly sts = new STSClient({ region: cfg.regions[0] ?? "us-east-1" }),
+    /** test seam: IAM client factory (defaults to the SDK client with the assumed-role credentials) */
+    private readonly iamFactory?: (cfg: { region: string; credentials: unknown }) => { send(cmd: GetAccountAuthorizationDetailsCommand): Promise<GetAccountAuthorizationDetailsCommandOutput> }) {
     if (!/^\d{12}$/.test(cfg.accountId)) throw new Error("invalid AWS account id");
     if (!/^arn:aws(-[a-z]+)?:iam::\d{12}:role\/[\w+=,.@\/-]+$/.test(cfg.roleArn)) throw new Error("invalid role ARN");
     if (!cfg.externalId || cfg.externalId.length < 16) throw new Error("ExternalId required (≥16 chars)");
@@ -141,6 +146,29 @@ export class AwsConnector implements CloudConnector {
   async saveCheckpoint(sourceId: string, cp: { watermark: string | null; pageToken: string | null }) { await this.checkpoints?.save(sourceId, cp); }
   async disconnect() { this.creds = null; }
 
+  /**
+   * Inventory via IAM GetAccountAuthorizationDetails (users, groups, roles, trust and permission policies). Covered by the
+   * AWS-managed SecurityAudit policy. Read-only; page-capped. SCPs and resource policies are not collected.
+   */
+  async collectInventory(): Promise<InventorySnapshot> {
+    const c = await this.clientCfg("us-east-1");
+    const iam = this.iamFactory ? this.iamFactory(c) : new IAMClient(c as any);
+    const all: AwsAuthDetails = { UserDetailList: [], GroupDetailList: [], RoleDetailList: [], Policies: [] };
+    let marker: string | undefined;
+    let pages = 0;
+    do {
+      const out = await withRetry(() => iam.send(new GetAccountAuthorizationDetailsCommand({ Marker: marker, MaxItems: 1000, Filter: ["User", "Role", "Group", "LocalManagedPolicy", "AWSManagedPolicy"] })));
+      all.UserDetailList!.push(...((out.UserDetailList ?? []) as any));
+      all.GroupDetailList!.push(...((out.GroupDetailList ?? []) as any));
+      all.RoleDetailList!.push(...((out.RoleDetailList ?? []) as any));
+      all.Policies!.push(...((out.Policies ?? []) as any));
+      marker = out.IsTruncated ? out.Marker : undefined;
+    } while (marker && ++pages < 50);
+    const snap = awsSnapshot(this.cfg.accountId, all);
+    if (marker) snap.warnings.unshift("GetAccountAuthorizationDetails: stopped after 50 pages; inventory is partial");
+    return snap;
+  }
+
   /** IAM trust + permissions policy the customer applies (shown in onboarding). */
   static onboardingPolicies(vigilPrincipalArn: string, externalId: string) {
     return {
@@ -190,6 +218,7 @@ export const awsConnectorDefinition: ConnectorDefinition<AwsConfig, never> = {
   ],
   normalizers: { "*": (raw, ctx) => normalizeAwsRecord(raw, { accountId: ctx.config.accountId, region: ctx.config.regions?.[0] ?? null, sourceType: ctx.sourceType }) },
   onboardingInstructions: (_c, secrets, rt) => AwsConnector.onboardingPolicies(rt.env.VIGIL_AWS_PRINCIPAL_ARN ?? "arn:aws:iam::<VIGIL_ACCOUNT_ID>:role/vigil-connector", secrets.externalId),
+  inventory: { roles: "AWS-managed SecurityAudit policy on the Vigil read role (includes iam:GetAccountAuthorizationDetails)", apis: "IAM GetAccountAuthorizationDetails" },
   auditSourcePrefixes: ["aws_cloudtrail"],
   formHelp: "Vigil generates a unique ExternalId and uses STS AssumeRole for 1-hour credentials. No access keys.",
 };

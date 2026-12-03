@@ -9,6 +9,7 @@ import { handleRunTimeout, startAgentRun } from "./services/investigation.js";
 import { handleNotify, handleNotifyChannel, handleNotifySummary } from "./services/notifications.js";
 import { computePrevalence } from "./services/entities.js";
 import { computeBaselines, syncSeedRules } from "./services/behavior.js";
+import { runInventory, scheduleInventory } from "./services/exposure.js";
 import { audit } from "./lib/audit.js";
 
 export async function processJob(db: Db, job: { id: string; tenantId: string; type: string; payload: any }) {
@@ -31,6 +32,7 @@ export async function processJob(db: Db, job: { id: string; tenantId: string; ty
     });
     case "entity_prevalence": return void (await withTenant(db, { tenantId: job.tenantId }, (tx) => computePrevalence(tx, job.tenantId)));
     case "behavior_baseline": return void (await withTenant(db, { tenantId: job.tenantId }, (tx) => computeBaselines(tx, job.tenantId)));
+    case "inventory": return void (await runInventory(db, job.tenantId, job.payload.connectionId));
     default: throw new Error(`unknown job type ${job.type}`);
   }
 }
@@ -97,6 +99,7 @@ export function startWorker(db: Db, onTick?: () => void) {
           lastTick = Date.now();
           const n = await scheduleIncremental(db); if (n) console.log(JSON.stringify({ level: "info", msg: "scheduled incremental ingestion", sources: n }));
           await schedulePrevalence(db);
+          await scheduleInventory(db);
         }
         const n = await drainOnce(db, 20);
         if (!n) await new Promise((r) => setTimeout(r, 2000));
