@@ -235,6 +235,33 @@ export const eventEntities = pgTable("event_entities", {
   index("event_entities_tenant_ts_idx").on(t.tenantId, t.eventTimestamp),
 ]);
 
+// ---------- behaviour baselines (migration 0011) ----------
+/** Bounded sample of behavioural feature values per actor-window; input to behavior_baselines. */
+export const behaviorObservations = pgTable("behavior_observations", {
+  tenantId: tenantId(),
+  scope: text("scope").notNull(),
+  feature: text("feature").notNull(),
+  windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+  actorHash: text("actor_hash").notNull(),
+  value: doublePrecision("value").notNull(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.scope, t.feature, t.windowStart, t.actorHash] }),
+  index("behavior_observations_window_idx").on(t.tenantId, t.windowStart),
+]);
+
+/** Robust baseline (median / MAD) per tenant × scope × feature. */
+export const behaviorBaselines = pgTable("behavior_baselines", {
+  tenantId: tenantId(),
+  scope: text("scope").notNull(),
+  feature: text("feature").notNull(),
+  median: doublePrecision("median").notNull(),
+  mad: doublePrecision("mad").notNull(),
+  samples: integer("samples").notNull(),
+  windowDays: integer("window_days").notNull(),
+  computedAt: timestamp("computed_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.tenantId, t.scope, t.feature] })]);
+
 // ---------- detection ----------
 export const detectionRules = pgTable("detection_rules", {
   id: id(),

@@ -78,6 +78,13 @@
       "when": 1794510000000,
       "tag": "0010_entities",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1794520000000,
+      "tag": "0011_behavior",
+      "breakpoints": true
     }
   ]
 }

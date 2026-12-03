@@ -1,4 +1,5 @@
 import type { RuleDefinition } from "./dsl.js";
+import { BEHAVIOR_SEED_RULES } from "./behavior-rules.js";
 
 /**
  * Initial detection content. Provider-independent rules work on normalized categories;
@@ -143,4 +144,5 @@ export const SEED_RULES: RuleDefinition[] = [
     conditions: {}, severity: "high", confidence: 0.8, enabled: true,
     mitre: [],
   },
+  ...BEHAVIOR_SEED_RULES,
 ];

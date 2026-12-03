@@ -1,6 +1,20 @@
 import { createHash } from "node:crypto";
 import type { DetectableEvent, Severity } from "../types.js";
-import type { Condition, DetectionQuery, RuleDefinition } from "./dsl.js";
+import type { BehaviorQuery, Condition, DetectionQuery, FeatureCondition, RuleDefinition } from "./dsl.js";
+import { derivedField, tsOf } from "../behavior/derived.js";
+import { computeFeatures, parallelActors, templateSet, type FeatureName, type FeatureValues } from "../behavior/features.js";
+import { MIN_BASELINE_SAMPLES, robustZ, type Baseline } from "../behavior/baseline.js";
+
+/**
+ * Optional context for rule evaluation. Behaviour rules use it for baselines and template novelty and report the
+ * feature observations they computed (so the caller can maintain baselines). Absent ⇒ cold baselines, no novelty.
+ */
+export interface EngineContext {
+  baselines?: (scope: string, feature: FeatureName) => Baseline | undefined;
+  templateFirstSeen?: (template: string) => number | undefined;
+  observations?: BehaviorObservation[];
+}
+export interface BehaviorObservation { scope: string; feature: FeatureName; windowStart: number; actor: string; value: number }
 
 export interface RuleHit {
   ruleId: string;
@@ -20,6 +34,7 @@ const MAX_SAMPLE = 200;
 const regexCache = new Map<string, RegExp>();
 
 export function getField(ev: DetectableEvent, field: string): unknown {
+  if (field.startsWith("derived.")) return derivedField(ev, field.slice(8));
   if (field.startsWith("normalized.")) {
     let cur: unknown = ev.normalized;
     for (const part of field.slice(11).split(".")) {
@@ -107,9 +122,10 @@ const describeGroup = (g: Record<string, unknown>) => {
  * Evaluate a rule over events (any order). Windows are tumbling buckets aligned to epoch so
  * repeated evaluations over overlapping ranges produce identical dedup keys.
  */
-export function runRule(rule: RuleDefinition, events: DetectableEvent[]): RuleHit[] {
+export function runRule(rule: RuleDefinition, events: DetectableEvent[], ctx: EngineContext = {}): RuleHit[] {
   const q: DetectionQuery = rule.detectionQuery;
   if (q.kind === "sequence") return runSequence(rule, q, events);
+  if (q.kind === "behavior") return runBehavior(rule, q, events, ctx);
   const matched = events.filter((e) => evaluate(q.where, e));
   if (!matched.length) return [];
 
@@ -227,11 +243,95 @@ export function ruleAppliesTo(rule: Pick<RuleDefinition, "provider" | "eventSour
   return true;
 }
 
-export function runRules(rules: RuleDefinition[], events: DetectableEvent[]): RuleHit[] {
+export function runRules(rules: RuleDefinition[], events: DetectableEvent[], ctx: EngineContext = {}): RuleHit[] {
   const out: RuleHit[] = [];
   for (const r of rules) {
     if (!r.enabled) continue;
-    out.push(...runRule(r, events.filter((e) => ruleAppliesTo(r, e))));
+    out.push(...runRule(r, events.filter((e) => ruleAppliesTo(r, e)), ctx));
   }
   return out;
+}
+
+// ---------- behaviour ----------
+/** Baseline population key: actor field + window + filter. Rules sharing these share baselines. */
+export function behaviorScope(q: Pick<BehaviorQuery, "actor" | "windowMinutes" | "where">): string {
+  return `${q.actor}|${q.windowMinutes}|${q.where ? hash(JSON.stringify(q.where)).slice(0, 12) : "*"}`;
+}
+
+interface ConditionResult { name: FeatureName; op: FeatureCondition["op"]; value: number; observed: number | null; matched: boolean; required: boolean; z?: number; baseline?: Baseline & { state: "ok" | "cold" }; used?: "z" | "fallback" | "none" }
+
+function evalFeature(c: FeatureCondition, observed: number | null | undefined, scope: string, ctx: EngineContext): ConditionResult {
+  const base: ConditionResult = { name: c.name, op: c.op, value: c.value, observed: observed ?? null, matched: false, required: c.required };
+  if (observed === null || observed === undefined) return base;
+  switch (c.op) {
+    case "gte": return { ...base, matched: observed >= c.value };
+    case "lte": return { ...base, matched: observed <= c.value };
+    case "gt": return { ...base, matched: observed > c.value };
+    case "lt": return { ...base, matched: observed < c.value };
+    case "z_gte": {
+      const b = ctx.baselines?.(scope, c.name);
+      if (b && b.samples >= MIN_BASELINE_SAMPLES) {
+        const z = robustZ(observed, b);
+        return { ...base, matched: z >= c.value, z, baseline: { ...b, state: "ok" }, used: "z" };
+      }
+      const cold = b ? { ...b, state: "cold" as const } : undefined;
+      if (c.fallback === undefined) return { ...base, baseline: cold, used: "none" };
+      return { ...base, matched: observed >= c.fallback, baseline: cold, used: "fallback" };
+    }
+  }
+}
+
+function runBehavior(rule: RuleDefinition, q: BehaviorQuery, events: DetectableEvent[], ctx: EngineContext): RuleHit[] {
+  const matched = q.where ? events.filter((e) => evaluate(q.where!, e)) : events;
+  const winMs = q.windowMinutes * 60_000;
+  const groups = new Map<string, { window: number; actorValue: unknown; evs: DetectableEvent[] }>();
+  for (const e of matched) {
+    const v = getField(e, q.actor);
+    if (v === null || v === undefined || v === "") continue;
+    const w = bucketStart(tsOf(e), q.windowMinutes);
+    const key = `${w}|${typeof v === "string" ? v : JSON.stringify(v)}`;
+    let g = groups.get(key);
+    if (!g) groups.set(key, (g = { window: w, actorValue: v, evs: [] }));
+    g.evs.push(e);
+  }
+  const names = [...new Set(q.features.map((f) => f.name))];
+  const scope = behaviorScope(q);
+  const needParallel = names.includes("parallel_actors");
+  const parallel = new Map<string, number | null>();
+  if (needParallel) {
+    const byWindow = new Map<number, Map<string, Set<string>>>();
+    for (const [key, g] of groups) {
+      if (g.evs.length < q.minEvents) continue;
+      let m = byWindow.get(g.window);
+      if (!m) byWindow.set(g.window, (m = new Map()));
+      m.set(key, templateSet(g.evs));
+    }
+    for (const m of byWindow.values()) for (const [k, v] of parallelActors(m)) parallel.set(k, v);
+  }
+  const minMatched = q.minMatched ?? q.features.length;
+  const hits: RuleHit[] = [];
+  const keys = [...groups.keys()].sort(); // deterministic output order
+  for (const key of keys) {
+    const g = groups.get(key)!;
+    if (g.evs.length < q.minEvents) continue;
+    const values: FeatureValues = computeFeatures(g.evs, names, { windowStart: g.window, templateFirstSeen: ctx.templateFirstSeen });
+    if (needParallel) values.parallel_actors = parallel.get(key) ?? null;
+    const actorStr = typeof g.actorValue === "string" ? g.actorValue : JSON.stringify(g.actorValue);
+    if (ctx.observations) {
+      for (const n of names) {
+        const v = values[n];
+        if (typeof v === "number" && Number.isFinite(v)) ctx.observations.push({ scope, feature: n, windowStart: g.window, actor: actorStr, value: v });
+      }
+    }
+    const results = q.features.map((c) => evalFeature(c, values[c.name], scope, ctx));
+    const count = results.filter((r) => r.matched).length;
+    if (count < minMatched || results.some((r) => r.required && !r.matched)) continue;
+    const obj = { [q.actor]: g.actorValue };
+    hits.push(mkHit(rule, obj, g.evs, g.window, {
+      kind: "behavior", actor: q.actor, window_minutes: q.windowMinutes, window_start: new Date(g.window).toISOString(),
+      window_end: new Date(g.window + winMs).toISOString(), events_in_window: g.evs.length, scope,
+      features: values, conditions: results, matched: count, min_matched: minMatched,
+    }, describeGroup(obj)));
+  }
+  return hits;
 }

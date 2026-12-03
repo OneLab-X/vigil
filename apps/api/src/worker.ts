@@ -8,6 +8,8 @@ import { runDetection } from "./services/detection.js";
 import { handleRunTimeout, startAgentRun } from "./services/investigation.js";
 import { handleNotify, handleNotifyChannel, handleNotifySummary } from "./services/notifications.js";
 import { computePrevalence } from "./services/entities.js";
+import { computeBaselines, syncSeedRules } from "./services/behavior.js";
+import { audit } from "./lib/audit.js";
 
 export async function processJob(db: Db, job: { id: string; tenantId: string; type: string; payload: any }) {
   switch (job.type) {
@@ -28,6 +30,7 @@ export async function processJob(db: Db, job: { id: string; tenantId: string; ty
       await pruneLatency(tx);
     });
     case "entity_prevalence": return void (await withTenant(db, { tenantId: job.tenantId }, (tx) => computePrevalence(tx, job.tenantId)));
+    case "behavior_baseline": return void (await withTenant(db, { tenantId: job.tenantId }, (tx) => computeBaselines(tx, job.tenantId)));
     default: throw new Error(`unknown job type ${job.type}`);
   }
 }
@@ -56,12 +59,26 @@ export async function workerHeartbeat(db: Db, workerId: string) {
   await db.execute(sql`delete from worker_heartbeats where last_seen_at < now() - interval '1 day'`);
 }
 
-/** Entity prevalence once per tenant per 6-hour bucket (idempotency key dedupes across workers and ticks). */
+/** Entity prevalence + behaviour baselines once per tenant per 6-hour bucket (idempotency key dedupes across workers and ticks). */
 export async function schedulePrevalence(db: Db, now = new Date()) {
   const bucket = `${now.toISOString().slice(0, 10)}T${String(Math.floor(now.getUTCHours() / 6) * 6).padStart(2, "0")}`;
   const ids = (await db.execute(sql`select vigil_tenant_ids() as id`)) as unknown as Array<{ id: string }>;
   for (const { id } of ids) {
-    await withTenant(db, { tenantId: id }, (tx) => pgQueue.enqueue(tx, id, "entity_prevalence", {}, { idempotencyKey: `prevalence:${id}:${bucket}`, maxAttempts: 3 }));
+    await withTenant(db, { tenantId: id }, async (tx) => {
+      await pgQueue.enqueue(tx, id, "entity_prevalence", {}, { idempotencyKey: `prevalence:${id}:${bucket}`, maxAttempts: 3 });
+      await pgQueue.enqueue(tx, id, "behavior_baseline", {}, { idempotencyKey: `baseline:${id}:${bucket}`, maxAttempts: 3 });
+    });
+  }
+}
+
+/** Give existing tenants seed rules shipped after they were created (new rule ids only; edits preserved). */
+export async function syncAllSeedRules(db: Db) {
+  const ids = (await db.execute(sql`select vigil_tenant_ids() as id`)) as unknown as Array<{ id: string }>;
+  for (const { id } of ids) {
+    await withTenant(db, { tenantId: id }, async (tx) => {
+      const added = await syncSeedRules(tx, id);
+      if (added.length) await audit(tx, { tenantId: id, actorType: "system", actorId: "content-sync", action: "rules.seed_added", targetType: "tenant", targetId: id, details: { rule_ids: added } });
+    });
   }
 }
 
@@ -71,6 +88,7 @@ export function startWorker(db: Db, onTick?: () => void) {
   let lastBeat = 0;
   const workerId = randomUUID();
   const loop = async () => {
+    await syncAllSeedRules(db).catch((e) => console.error(JSON.stringify({ level: "error", msg: "seed rule sync failed", err: (e as Error).message })));
     while (!stopped) {
       onTick?.();
       if (Date.now() - lastBeat > 30_000) { lastBeat = Date.now(); await workerHeartbeat(db, workerId).catch(() => { /* best effort */ }); }

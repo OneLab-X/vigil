@@ -112,6 +112,10 @@ const rv = await new Session().login("reviewer@example.com");
 
 // ---------- connections & ingestion ----------
 const range = { start: new Date(Date.now() - 6 * 3600_000).toISOString(), end: new Date().toISOString() };
+// Behavioural rules ship disabled until tuned (phase 8); the demo turns them on so their findings are visible.
+for (const r of (await o.get("/detection-rules?limit=500")).items as Array<{ id: string; ruleId: string; enabled: boolean }>) {
+  if (r.ruleId.startsWith("VGL-BHV-") && !r.enabled) await o.patch(`/detection-rules/${r.id}`, { enabled: true });
+}
 const gcp = (await o.post("/cloud-connections", { provider: "gcp", displayName: "example-project", projectId: "example-project", authMode: "adc" })).connection;
 await o.post(`/cloud-connections/${gcp.id}/test`);
 for (const s of (await o.get(`/cloud-connections/${gcp.id}/sources`)).discovered) {

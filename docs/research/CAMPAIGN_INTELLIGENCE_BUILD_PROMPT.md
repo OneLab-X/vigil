@@ -173,6 +173,27 @@ automation — without claiming which tool or model is behind it.
 **Acceptance:** on synthetic "agent recon" fixtures each `VGL-BHV-*` rule fires with explainable details; on
 synthetic human browsing + SDK traffic fixtures they don't; rule evaluation time increase ≤ 25 % at 100k events/run.
 
+**As built (feat/campaign-p2-behavior):**
+- DSL: `{ kind: "behavior", actor, where?, windowMinutes ≤ 1440, minEvents (default 10), features: [{ name, op:
+  gte|lte|gt|lt|z_gte, value, fallback?, required? }], minMatched? (default all) }`. Windows are epoch-aligned tumbling
+  buckets (same dedup model as other kinds); hits carry every feature value, each condition's result and the baseline
+  used. Rules may reference `derived.pathTemplate|uaFp|uaClass|netblock|credential` (lazy, memoized per distinct value).
+- 26 features in `packages/core/src/behavior/features.ts`. `parallel_actors` (Jaccard ≥ 0.5 over target sets, ≥ 3
+  targets, cap 500 actors/window) is computed in P2 and is an input P3 can reuse.
+- Baselines: `behavior_observations` (≤ 200 actors per scope/feature/window, actor stored as a hash) →
+  `behavior_baselines` (median/MAD, 14 days) via job `behavior_baseline` every 6 h; cold (< 50 samples) ⇒ `fallback`.
+  Scope = `actor|window|hash(where)` (`behaviorScope`).
+- Detection loads events from the start of the window containing `window.start` so behaviour windows are complete;
+  extra events go to behaviour rules only. Finding `details` now follow the latest evaluation on dedup conflict.
+- Seven `VGL-BHV-*` seeds ship disabled; the demo seed enables them. `syncAllSeedRules` (worker start) adds new seed
+  rule ids to existing tenants without touching existing ones. Sigma import ignores the behaviour kind.
+- Fixtures: `buildBehaviorScenarios()` — 7 attacks + 6 benign traps (human browsing, SDK 429 backoff, uptime monitor,
+  CI deploy, IAM audit, pagination); all 13 behave as labelled. On the original replay scenarios the only behaviour
+  hit is VGL-BHV-003 on the brute-force scenario.
+- Measured: 7 behaviour rules ≈ 420 ms per 100k events vs ≈ 150 ms for the 15 classic rules (+~280 %, ≈ 4 µs/event),
+  far above the 25 % relative budget because the classic rules are cheap counters; absolute cost is small next to
+  loading 100k rows. Revisit in Phase 9 (shared per-actor grouping across behaviour rules).
+
 ---
 
 ## Phase 3 — Cross-entity campaign correlation

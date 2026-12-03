@@ -14,6 +14,15 @@ Release notes for each GitHub release are taken from the matching section of thi
   client names itself as an AI agent), and AWS access keys / GCP service-account keys are linked by hashed reference
   only. Entity prevalence (share of actors seen with an entity over 7 days) is recomputed every 6 hours so shared NAT,
   CDN and common user agents can be discounted by the upcoming campaign correlator.
+- Campaign intelligence, phase 2 — behavioural detection. New rule kind `behavior` evaluates an actor's events in
+  epoch-aligned windows (≤ 24 h) against deterministic features: tempo and timing regularity, path breadth,
+  sequential-id enumeration, 404/403 ratios, adaptive retries after denial, cloud API breadth, permission probing,
+  credential discovery, IAM privilege exploration, never-seen endpoints and parallel actors. Conditions can be static
+  thresholds or robust z-scores against per-tenant baselines (median/MAD over 14 days, recomputed every 6 hours,
+  static fallback while learning). Rules can also read derived fields (`derived.pathTemplate`, `derived.uaFp`,
+  `derived.uaClass`, `derived.netblock`, `derived.credential`). Seven `VGL-BHV-*` rules ship **disabled** until tuned;
+  existing organizations receive new seed rules automatically (new rule ids only — edits are never overwritten).
+  Migration `0011`.
 - Optional offline ASN enrichment: mount an ip2asn TSV dataset with `VIGIL_IPINTEL_FILE`; Vigil never looks IPs up
   online.
 - `vigil-admin backfill-entities [--since ISO] [--org SLUG]` and `vigil-admin compute-prevalence [--org SLUG]`.
