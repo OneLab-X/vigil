@@ -1,9 +1,10 @@
 import { and, eq, gte, inArray, lt, or, sql, isNull, gt } from "drizzle-orm";
 import { enqueueIncidentAlert } from "./notifications.js";
 import { RuleDefinitionSchema, runRules, maxSeverity, type DetectableEvent, type RuleDefinition, type RuleHit, type Severity } from "@vigil/core";
-import { detectionRules, detectionRuns, findings, incidentEvents, incidents, securityEvents, securityKnowledge, withTenant, type Db, type Tx } from "@vigil/db";
+import { detectionRules, detectionRuns, findings, incidentEvents, incidentLinks, incidents, securityEvents, securityKnowledge, withTenant, type Db, type Tx } from "@vigil/db";
 import { audit } from "../lib/audit.js";
 import { behaviorContext, recordObservations } from "./behavior.js";
+import { addIncidentEntities, correlateCampaigns, correlationSettings } from "./correlation.js";
 import { pgQueue } from "../lib/queue.js";
 
 const MAX_EVENTS_PER_RUN = 100_000;
@@ -99,7 +100,8 @@ export async function runDetection(db: Db, tenantId: string, window: { start: Da
       if (f && f.createdAt.getTime() >= run!.startedAt.getTime()) created++;
       if (f && !f.incidentId && f.status === "open") newFindingIds.push(f.id);
     }
-    const incidentIds = await correlate(tx, tenantId, newFindingIds);
+    const { mode } = await correlationSettings(tx, tenantId);
+    const incidentIds = mode === "campaign" ? await correlateCampaigns(tx, tenantId, newFindingIds) : await correlate(tx, tenantId, newFindingIds);
     await tx.update(detectionRuns).set({ status: "succeeded", rulesEvaluated: rules.length, findingsCreated: created, finishedAt: new Date() }).where(eq(detectionRuns.id, run!.id));
     await audit(tx, { tenantId, actorType: "system", actorId: "detection-engine", action: "detection.run", targetType: "detection_run", targetId: run!.id, details: { events: events.length, lookback_events: allEvents.length - events.length, rules: rules.length, hits: hits.length, created, incidents: incidentIds.length, behavior_observations: observations } });
     return { runId: run!.id, events: events.length, rules: rules.length, hits: hits.length, findingsCreated: created, incidentIds };
@@ -120,6 +122,7 @@ export async function correlate(tx: Tx, tenantId: string, findingIds: string[]):
     const [open] = await tx.select().from(incidents).where(and(
       eq(incidents.correlationKey, corr),
       inArray(incidents.status, ["new", "investigating", "needs_review", "confirmed", "remediation_pending"]),
+      isNull(incidents.mergedInto),
       gte(incidents.lastSeen, new Date(f.firstSeen.getTime() - 24 * 3600_000)),
     )).limit(1);
     let incidentId: string;
@@ -145,7 +148,12 @@ export async function correlate(tx: Tx, tenantId: string, findingIds: string[]):
     }
     await tx.update(findings).set({ incidentId }).where(eq(findings.id, f.id));
     const evIds = (f.eventIds as string[]).slice(0, 200);
-    if (evIds.length) await tx.insert(incidentEvents).values(evIds.map((eventId) => ({ tenantId, incidentId, eventId, findingId: f.id }))).onConflictDoNothing();
+    if (evIds.length) {
+      const ins = await tx.insert(incidentEvents).values(evIds.map((eventId) => ({ tenantId, incidentId, eventId, findingId: f.id }))).onConflictDoNothing().returning({ eventId: incidentEvents.eventId });
+      // keep incident_entities current in legacy mode too (related-incident lookup, switching modes later)
+      await addIncidentEntities(tx, tenantId, incidentId, ins.map((r) => r.eventId));
+    }
+    await tx.insert(incidentLinks).values({ tenantId, incidentId, findingId: f.id, decision: "legacy", score: null, reasons: [{ kind: "correlation_key", key: corr }], correlationVersion: 0 });
     await audit(tx, { tenantId, actorType: "system", actorId: "correlator", action: isNew ? "incident.created" : "incident.finding_attached", targetType: "incident", targetId: incidentId, details: { finding_id: f.id, correlation_key: corr } });
     if (isNew) await pgQueue.enqueue(tx, tenantId, "agent_run", { incidentId, role: "detection_analyst", trigger: "auto" }, { idempotencyKey: `triage:${incidentId}` });
     if (isNew) await enqueueIncidentAlert(tx, tenantId, incidentId, "incident.created", f.severity as Severity);

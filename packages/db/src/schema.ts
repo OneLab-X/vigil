@@ -332,6 +332,12 @@ export const incidents = pgTable("incidents", {
   correlationKey: text("correlation_key").notNull(),
   firstSeen: timestamp("first_seen", { withTimezone: true }).notNull(),
   lastSeen: timestamp("last_seen", { withTimezone: true }).notNull(),
+  /** single | campaign (migration 0012) */
+  kind: text("kind").notNull().default("single"),
+  campaignScore: real("campaign_score"),
+  /** correlator aggregate: { targets, timings, rule_ids, accounts, finding_count, continuation_of } */
+  campaign: jsonb("campaign").notNull().default({}),
+  mergedInto: uuid("merged_into"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [
@@ -347,6 +353,46 @@ export const incidentEvents = pgTable("incident_events", {
   addedBy: text("added_by").notNull().default("correlator"),
   createdAt: createdAt(),
 }, (t) => [primaryKey({ columns: [t.incidentId, t.eventId] })]);
+
+/** Entities involved in an incident (aggregated from its events). */
+export const incidentEntities = pgTable("incident_entities", {
+  tenantId: tenantId(),
+  incidentId: uuid("incident_id").notNull().references(() => incidents.id, { onDelete: "cascade" }),
+  entityId: uuid("entity_id").notNull().references(() => entities.id, { onDelete: "cascade" }),
+  role: text("role").notNull(),
+  firstSeen: timestamp("first_seen", { withTimezone: true }).notNull(),
+  lastSeen: timestamp("last_seen", { withTimezone: true }).notNull(),
+  eventCount: integer("event_count").notNull().default(0),
+}, (t) => [primaryKey({ columns: [t.incidentId, t.entityId, t.role] }), index("incident_entities_entity_idx").on(t.tenantId, t.entityId)]);
+
+/** Why a finding is part of an incident (correlator or analyst decision, with scored reasons). */
+export const incidentLinks = pgTable("incident_links", {
+  id: id(),
+  tenantId: tenantId(),
+  incidentId: uuid("incident_id").notNull().references(() => incidents.id, { onDelete: "cascade" }),
+  findingId: uuid("finding_id").notNull().references(() => findings.id, { onDelete: "cascade" }),
+  decision: text("decision").notNull(), // founding | attach | bridge | analyst_merge | analyst_split | legacy
+  score: real("score"),
+  reasons: jsonb("reasons").notNull().default([]),
+  correlationVersion: integer("correlation_version").notNull(),
+  createdBy: text("created_by").notNull().default("correlator"),
+  createdAt: createdAt(),
+  rejectedAt: timestamp("rejected_at", { withTimezone: true }),
+  rejectedBy: uuid("rejected_by").references(() => users.id),
+}, (t) => [index("incident_links_incident_idx").on(t.tenantId, t.incidentId, t.createdAt), index("incident_links_finding_idx").on(t.findingId)]);
+
+/** Append-only history of correlation decisions (system and analyst). */
+export const correlationDecisions = pgTable("correlation_decisions", {
+  id: id(),
+  tenantId: tenantId(),
+  incidentId: uuid("incident_id").references(() => incidents.id, { onDelete: "cascade" }),
+  action: text("action").notNull(), // attach | new | bridge | merge | split | reject_link
+  actorType: text("actor_type").notNull(),
+  actorId: text("actor_id").notNull(),
+  reason: text("reason"),
+  details: jsonb("details").notNull().default({}),
+  createdAt: createdAt(),
+}, (t) => [index("correlation_decisions_incident_idx").on(t.tenantId, t.incidentId, t.createdAt)]);
 
 export const incidentNotes = pgTable("incident_notes", {
   id: id(),

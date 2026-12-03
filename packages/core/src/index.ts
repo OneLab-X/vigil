@@ -27,3 +27,4 @@ export * from "./fixtures/behavior.js";
 export * from "./masking.js";
 export * from "./entities/index.js";
 export * from "./behavior/index.js";
+export * from "./correlation/index.js";

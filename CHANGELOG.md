@@ -23,6 +23,17 @@ Release notes for each GitHub release are taken from the matching section of thi
   `derived.uaClass`, `derived.netblock`, `derived.credential`). Seven `VGL-BHV-*` rules ship **disabled** until tuned;
   existing organizations receive new seed rules automatically (new rule ids only — edits are never overwritten).
   Migration `0011`.
+- Campaign intelligence, phase 3 — cross-entity campaign correlation (`VIGIL_CORRELATION_MODE=campaign`, default
+  `legacy`; per-organization override in tenant settings). Findings are scored against open incidents that share an
+  entity: a shared identity, access key, uncommon IP or rare resource links on its own; shared client fingerprint,
+  network block, ASN, overlapping targets and timing only link when they add up and come from at least two kinds of
+  evidence. Entities used by many actors (shared NAT, CDN, common browsers) and approved `shared_infrastructure`
+  knowledge never link. A finding that ties existing campaigns together merges them only above a higher bridge
+  threshold. Every link stores its scored reasons (`GET /incidents/{id}/links`); analysts can merge
+  (`POST /incidents/{id}/merge`), split (`POST /incidents/{id}/split`) and reject links
+  (`POST /incident-links/{id}/reject`, optionally marking the linking entity as shared infrastructure). Dry-run
+  comparison before switching modes: `POST /correlation/replay`. New alert event `incident.campaign_expanded`.
+  Related-incident lookup for agents now matches any involved entity. Migration `0012`.
 - Optional offline ASN enrichment: mount an ip2asn TSV dataset with `VIGIL_IPINTEL_FILE`; Vigil never looks IPs up
   online.
 - `vigil-admin backfill-entities [--since ISO] [--org SLUG]` and `vigil-admin compute-prevalence [--org SLUG]`.

@@ -23,7 +23,7 @@ import { sanitizeError } from "../lib/sanitize.js";
 import { secretStore } from "../lib/secrets.js";
 import { BLOCKED_HOSTS, isBlockedIp } from "./models.js";
 
-export const ALERT_EVENTS = ["incident.created", "incident.severity_raised"] as const;
+export const ALERT_EVENTS = ["incident.created", "incident.severity_raised", "incident.campaign_expanded"] as const;
 export type AlertEvent = (typeof ALERT_EVENTS)[number];
 /** Max individual alerts per channel per window (VIGIL_ALERT_CAP, default 20). */
 export const alertCap = () => { const n = Number(process.env.VIGIL_ALERT_CAP); return Number.isInteger(n) && n > 0 ? n : 20; };
@@ -107,7 +107,7 @@ export function buildIncidentMessage(i: IncidentSummary, event: AlertEvent, opts
   let title = stripCrlf(i.title).slice(0, 300);
   if (opts.redact && ent) title = title.split(ent.value).join("[redacted]");
   const entity = ent ? `${ent.field}: ${opts.redact ? "[redacted]" : ent.value}` : "—";
-  const head = event === "incident.created" ? "New incident" : "Incident severity raised";
+  const head = event === "incident.created" ? "New incident" : event === "incident.campaign_expanded" ? "Campaign gained a new actor" : "Incident severity raised";
   const prefix = opts.test ? "[TEST] " : "";
   const sev = i.severity.toUpperCase();
   const url = incidentUrl(i.id);
@@ -199,9 +199,10 @@ export async function sendToChannel(tenantId: string, ch: Pick<Channel, "kind" |
 export function alertDedupeKey(event: AlertEvent, severity: Severity) { return event === "incident.severity_raised" ? severity : ""; }
 
 /** Call inside the transaction that created / escalated the incident. */
-export async function enqueueIncidentAlert(tx: Tx, tenantId: string, incidentId: string, event: AlertEvent, severity: Severity) {
-  const key = alertDedupeKey(event, severity);
-  await pgQueue.enqueue(tx, tenantId, "notify", { incidentId, event, severity }, { idempotencyKey: `notify:${incidentId}:${event}${key ? `:${key}` : ""}` });
+/** `dedupe` overrides the default per-event dedupe key (campaign_expanded passes the new actor count). */
+export async function enqueueIncidentAlert(tx: Tx, tenantId: string, incidentId: string, event: AlertEvent, severity: Severity, dedupe?: string) {
+  const key = dedupe ?? alertDedupeKey(event, severity);
+  await pgQueue.enqueue(tx, tenantId, "notify", { incidentId, event, severity, ...(dedupe ? { dedupe } : {}) }, { idempotencyKey: `notify:${incidentId}:${event}${key ? `:${key}` : ""}` });
 }
 
 export async function loadIncidentSummary(tx: Tx, incidentId: string): Promise<IncidentSummary | null> {
@@ -214,10 +215,10 @@ export async function loadIncidentSummary(tx: Tx, incidentId: string): Promise<I
 }
 
 /** `notify` job: fan out to every enabled channel subscribed to this event at or above its minimum severity. */
-export async function handleNotify(db: Db, tenantId: string, p: { incidentId: string; event: AlertEvent; severity: Severity }) {
+export async function handleNotify(db: Db, tenantId: string, p: { incidentId: string; event: AlertEvent; severity: Severity; dedupe?: string }) {
   await withTenant(db, { tenantId }, async (tx) => {
     const chans = await tx.select().from(notificationChannels).where(and(eq(notificationChannels.enabled, true), sql`${p.event} = any(${notificationChannels.events})`));
-    const key = alertDedupeKey(p.event, p.severity);
+    const key = p.dedupe ?? alertDedupeKey(p.event, p.severity);
     for (const ch of chans) {
       if (SEVERITY_ORDER[ch.minSeverity as Severity] > SEVERITY_ORDER[p.severity]) continue;
       const [d] = await tx.insert(notificationDeliveries).values({ tenantId, channelId: ch.id, incidentId: p.incidentId, event: p.event, dedupeKey: key })

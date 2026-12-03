@@ -2,7 +2,7 @@ import { z } from "zod";
 import { and, desc, eq, gte, ilike, inArray, isNull, lte, or, sql, gt, type SQL } from "drizzle-orm";
 import { RuleDefinitionSchema, redactDeep, isConnectorId, listConnectors } from "@vigil/core";
 import {
-  approvalRequests, cloudResources, detectionRules, findings, incidentEvents, incidentNotes, incidents, investigationRuns,
+  approvalRequests, cloudResources, detectionRules, entities, findings, incidentEntities, incidentEvents, incidentNotes, incidents, investigationRuns,
   investigationToolCalls, investigationVerdicts, rawEventReferences, securityEvents, securityKnowledge, withTenant, type Db, type Tx,
 } from "@vigil/db";
 import { verifyToken } from "../lib/crypto.js";
@@ -152,14 +152,18 @@ export const TOOLS: Record<string, ToolDef> = {
   get_related_incidents: {
     schema: z.object({ entity_value: z.string().max(512), limit: z.number().int().min(1).max(20).default(10) }).strict(),
     async run({ tx, incidentId }, a) {
-      const rows = await tx.select().from(incidents).where(and(sql`${incidents.correlationKey} like ${"%:" + a.entity_value}`, sql`${incidents.id} <> ${incidentId}`)).orderBy(desc(incidents.createdAt)).limit(a.limit);
+      // incidents that involve an entity with this value (any type), via incident_entities — works for single-key and
+      // campaign incidents alike
+      const rows = await tx.selectDistinct({ i: incidents }).from(incidents).innerJoin(incidentEntities, eq(incidentEntities.incidentId, incidents.id))
+        .innerJoin(entities, eq(entities.id, incidentEntities.entityId))
+        .where(and(eq(entities.value, a.entity_value), sql`${incidents.id} <> ${incidentId}`)).orderBy(desc(incidents.createdAt)).limit(a.limit).then((r) => r.map((x) => x.i));
       const ids = rows.map((r) => r.id);
       const verdicts = ids.length ? await tx.select().from(investigationVerdicts).where(and(inArray(investigationVerdicts.incidentId, ids), eq(investigationVerdicts.reviewStatus, "approved"))) : [];
       return { data: rows.map((r) => ({ case_id: `CASE-${String(r.caseNumber).padStart(4, "0")}`, title: r.title, status: r.status, severity: r.severity, created_at: r.createdAt, approved_verdict: verdicts.find((v) => v.incidentId === r.id)?.verdict ?? null, approved_summary: verdicts.find((v) => v.incidentId === r.id)?.summary ?? null })), eventIds: [] };
     },
   },
   search_approved_security_knowledge: {
-    schema: z.object({ kind: z.enum(["trusted_identity", "trusted_ip", "false_positive", "policy", "lesson", "incident_conclusion"]).optional(), key: z.string().max(512).optional(), text: z.string().max(200).optional(), limit: z.number().int().min(1).max(30).default(15) }).strict(),
+    schema: z.object({ kind: z.enum(["trusted_identity", "trusted_ip", "false_positive", "policy", "lesson", "incident_conclusion", "shared_infrastructure"]).optional(), key: z.string().max(512).optional(), text: z.string().max(200).optional(), limit: z.number().int().min(1).max(30).default(15) }).strict(),
     async run({ tx }, a) {
       const w: SQL[] = [eq(securityKnowledge.status, "approved"), or(isNull(securityKnowledge.expiresAt), gt(securityKnowledge.expiresAt, new Date()))!];
       if (a.kind) w.push(eq(securityKnowledge.kind, a.kind));

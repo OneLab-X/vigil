@@ -241,6 +241,24 @@ merge/split/reject + audit rows; RLS tests on new tables.
 **Acceptance:** legacy mode output byte-identical to before on existing tests; campaign mode passes P3 scenarios;
 every campaign link has ≥ 1 reason with event ids.
 
+**As built (feat/campaign-p3-correlation):**
+- Pure core in `packages/core/src/correlation/`: `scoreLink`, `assignFinding` (attach / bridge / new + `considered`
+  list), `clusterFindings` (same incremental algorithm, used by dry-run replay and later by P8 evaluation),
+  `CorrelationConfigSchema` (thresholds 1.0 merge / 1.5 bridge, 72 h window, 500-finding cap, prevalence ceiling 0.2,
+  cold factor 0.6). Strong: principal, access_key, ip with prevalence < 0.02 or unknown (keeps legacy same-IP
+  behaviour), resource with prevalence < 0.05. Weak: ip (shared), user_agent_fp (×0.5 for browsers), netblock, asn,
+  resource, path_template, target overlap (Jaccard ≥ 0.5 over path templates / `action:` targets, ≥ 3 each), timing
+  (CV within 0.15, rate within 1.5×). Weak-only merges need ≥ 2 kinds. `same_rule` adds weight but is not evidence.
+- Candidates = open, unmerged incidents sharing ≥ 1 entity (via `incident_entities`) within the window, max 50.
+  Campaign incidents use `correlation_key = campaign:<id>`; `kind` becomes `campaign` at ≥ 2 actor identities.
+- Tables: `incident_entities`, `incident_links` (reasons + `correlation_version`, rejections), append-only
+  `correlation_decisions`; `incidents.kind | campaign_score | campaign (aggregate json) | merged_into`.
+- Legacy mode is unchanged in grouping but now also writes `incident_entities` and a `legacy` link per finding, so
+  related-incident lookup and a later mode switch work.
+- Analyst rejection blocks an entity via approved `shared_infrastructure` knowledge (needs `knowledge:approve`).
+  Pair-level "not related" knowledge was not built; split-without-block is the alternative.
+- Data on cold tenants: NAT-shared IPs still link (as in legacy) until prevalence warms up (≥ 20 actors).
+
 ---
 
 ## Phase 4 — Campaign reconstruction (timeline, graph, progression)
