@@ -7,21 +7,33 @@ const install = "curl -fsSL https://github.com/OneLab-X/vigil/releases/download/
 
 const steps = [
   { n: "01", t: "Collect", d: "Read-only, keyless connectors pull audit and platform logs into one normalized schema." },
-  { n: "02", t: "Detect", d: "Deterministic, versioned rules with MITRE mapping turn events into findings. No LLM decides what is suspicious." },
-  { n: "03", t: "Correlate", d: "Findings for the same IP, identity or resource become one incident instead of a pile of alerts." },
-  { n: "04", t: "Investigate", d: "AI agents gather evidence through a governed tool broker and return a verdict where every claim cites a stored event." },
-  { n: "05", t: "Decide & learn", d: "A human approves the verdict and actions. Feedback becomes knowledge only after a second person approves it." },
+  { n: "02", t: "Detect", d: "Deterministic, versioned rules with MITRE mapping — including behavioural ones that measure tempo, enumeration and adaptation. No LLM decides what is suspicious." },
+  { n: "03", t: "Correlate", d: "Activity spread across rotating IPs, identities and keys is joined into one campaign, with a scored reason for every link — not a pile of alerts." },
+  { n: "04", t: "Investigate", d: "AI agents gather evidence through a governed tool broker. Results keep observed facts, hypotheses and unknowns apart, and every claim cites a stored event." },
+  { n: "05", t: "Respond", d: "See how far the attack got and what its identities could reach next. Vigil drafts a plan with copy-ready commands; people approve and run it, and Vigil verifies the result." },
+  { n: "06", t: "Decide & learn", d: "A human approves verdicts, plans and actions. Feedback becomes knowledge only after a second person approves it." },
 ];
 const features = [
   { t: "Read-only by design", d: "Workload identity, instance roles and managed identities instead of keys. Connection tests flag over-privileged credentials." },
   { t: "Evidence you can check", d: "Raw records are stored write-once and hash-verified. Every AI claim links to the event behind it, or the run is rejected." },
   { t: "AI that stays on a leash", d: "Agents hold no database or cloud credentials, use an allowlisted tool set per role, and see masked identifiers by default." },
   { t: "Your models, your data", d: "Use Gemini, Anthropic, OpenAI or any OpenAI-compatible endpoint such as Ollama. A data policy can restrict runs to models you host." },
-  { t: "Humans make the call", d: "Verdicts, recommended actions and new knowledge all wait for approval. Vigil never executes remediation." },
+  { t: "Humans make the call", d: "Verdicts, response plans and new knowledge all wait for approval — two people for critical incidents. Vigil never changes your cloud." },
   { t: "Built for isolation", d: "Postgres row-level security per organization, encrypted secrets, RBAC and a hash-chained audit log of every change." },
 ];
+features.splice(2, 0,
+  { t: "Campaigns, not alerts", d: "Eight rotating IPs and one cloud identity become one incident, with a kill-chain stage, a timeline per actor and an entity graph that shows why each piece was linked." },
+  { t: "Behaviour, not guesses", d: "Vigil measures how an actor behaves — inhuman tempo, sequential-id walking, changing the request after a denial. It never claims to know which AI or tool is behind it." },
+  { t: "What could they reach next?", d: "Optional read-only inventory of GCP, AWS and Azure permissions shows the paths from a compromised identity to your secrets and admin rights, and the permission to remove to cut them." },
+);
 const connectors = ["Google Cloud", "AWS", "Microsoft Azure", "Datadog", "New Relic"];
 const gallery = [
+  { id: "campaign", label: "Campaign", src: "30-campaign-overview", alt: "Campaign overview with kill-chain stage bar, actor counts, top targets and strongest behaviour signals", natural: true },
+  { id: "timeline", label: "Timeline", src: "31-campaign-timeline", alt: "Attack timeline with one lane per actor, coloured by kill-chain stage", natural: true },
+  { id: "graph", label: "Graph", src: "32-campaign-graph", alt: "Entity graph linking actors and infrastructure to detections and targets", natural: true },
+  { id: "paths", label: "Attack paths", src: "34-campaign-attack-paths", alt: "Attack paths an incident's identities could take next, with the control that cuts them", natural: true },
+  { id: "response", label: "Response plan", src: "36-campaign-response", alt: "Response plan with copy-ready commands that a person reviews and runs", natural: true },
+  { id: "exposure", label: "Exposure", src: "37-exposure", alt: "Exposure page: public resources, who can administer the account and read secrets", natural: true },
   { id: "incident", label: "Incident workspace", src: "04-incident-detail", alt: "Incident workspace with an AI verdict, timeline, evidence and recommended actions" },
   { id: "overview", label: "Overview", src: "02-overview", alt: "Overview dashboard with incident counts, detection trend and ingestion health" },
   { id: "rules", label: "Detection rules", src: "12-detection-rules", alt: "Deterministic detection rules with severity, MITRE techniques and versions" },
@@ -33,6 +45,7 @@ const docs = [
   { t: "Getting started", d: "Install, first sign-in and first steps.", h: "docs/getting-started/" },
   { t: "Incidents", d: "Work a case from detection to decision.", h: "docs/incidents/" },
   { t: "Connections", d: "Connect clouds and log platforms read-only.", h: "docs/connections/" },
+  { t: "Exposure", d: "What identities could reach, from read-only inventory.", h: "docs/exposure/" },
   { t: "Roles & permissions", d: "Who can see and change what.", h: "docs/roles-and-permissions/" },
 ];
 ---
@@ -42,9 +55,9 @@ const docs = [
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Vigil — open-source AI security operations for your clouds</title>
-  <meta name="description" content="Vigil reads your cloud audit logs with read-only credentials, detects threats with deterministic rules, has AI agents investigate with verifiable evidence, and leaves the decision to a human. Self-hosted, Apache-2.0." />
+  <meta name="description" content="Vigil reads your cloud audit logs with read-only credentials, detects threats with deterministic rules and behaviour, joins coordinated activity into one campaign, has AI agents investigate with verifiable evidence, and leaves every decision to a human. Self-hosted, Apache-2.0." />
   <meta property="og:title" content="Vigil — open-source AI security operations" />
-  <meta property="og:description" content="Read-only cloud signals, deterministic detection, evidence-backed AI investigation, human decisions. Self-hosted." />
+  <meta property="og:description" content="Read-only cloud signals, deterministic detection, campaign correlation, evidence-backed AI investigation, human-approved response. Self-hosted." />
   <meta property="og:image" content={new URL(img("02-overview"), Astro.site).href} />
   <meta name="theme-color" content="#4f46e5" />
   <link rel="icon" href={`${base}favicon.svg`} type="image/svg+xml" />
@@ -72,7 +85,7 @@ const docs = [
       <div class="wrap hero-in">
         <p class="eyebrow">Open source · Self-hosted · Apache-2.0</p>
         <h1>Security operations for your clouds, <em>with AI you can audit.</em></h1>
-        <p class="lede">Vigil reads your cloud and log-platform audit data with read-only credentials, detects threats with deterministic rules, has AI agents investigate every incident with evidence you can verify — and leaves the decision to a human.</p>
+        <p class="lede">Vigil reads your cloud and log-platform audit data with read-only credentials, detects threats with deterministic rules and behaviour, joins coordinated activity across rotating IPs and accounts into one campaign, has AI agents investigate with evidence you can verify — and leaves every decision to a human.</p>
         <div class="cta">
           <a class="btn primary" href={`${base}docs/getting-started/`}>Get started</a>
           <a class="btn" href={repo}>View on GitHub</a>
@@ -96,7 +109,7 @@ const docs = [
     <section id="how" class="sec">
       <div class="wrap">
         <h2>From cloud signal to human decision</h2>
-        <p class="sub">Every step is deterministic, recorded and reviewable. AI helps investigate; it never decides or acts on its own.</p>
+        <p class="sub">Every step is recorded and reviewable. Detection and correlation are deterministic. AI helps investigate; it never decides or acts on its own.</p>
         <ol class="steps">
           {steps.map((s) => <li><span class="num">{s.n}</span><h3>{s.t}</h3><p>{s.d}</p></li>)}
         </ol>
@@ -121,7 +134,7 @@ const docs = [
         </div>
         {gallery.map((g, i) => (
           <div class="shot panel" role="tabpanel" id={`panel-${g.id}`} aria-labelledby={`tab-${g.id}`} hidden={i !== 0}>
-            <img src={img(g.src)} alt={g.alt} loading="lazy" width="1600" height="1000" />
+            <img class={g.natural ? "natural" : undefined} src={img(g.src)} alt={g.alt} loading="lazy" width="1600" height="1000" />
           </div>
         ))}
         <p class="more"><a href={`${base}docs/`}>Tour every screen in the docs →</a></p>
@@ -257,7 +270,7 @@ const docs = [
   .sub { max-width: 680px; margin: 14px auto 0; text-align: center; color: var(--muted); font-size: 17px; }
   .sub.left { text-align: left; margin-left: 0; }
 
-  .steps { list-style: none; padding: 0; margin: 48px 0 0; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); counter-reset: s; }
+  .steps { list-style: none; padding: 0; margin: 48px 0 0; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); counter-reset: s; }
   .steps li { position: relative; padding: 22px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
   .num { font: 700 13px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--accent); }
   .steps h3 { font-size: 18px; margin: 8px 0 6px; }
@@ -275,6 +288,7 @@ const docs = [
   .tabs button { font: inherit; font-size: 14px; font-weight: 600; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--muted); cursor: pointer; min-height: 40px; }
   .tabs button[aria-selected="true"] { background: var(--accent); color: var(--accent-fg); border-color: transparent; }
   .panel img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top left; }
+  .panel img.natural { aspect-ratio: auto; max-height: 760px; }
   .more { text-align: center; margin: 24px 0 0; } .more a { color: var(--accent); font-weight: 600; text-decoration: none; }
 
   .split { display: grid; gap: 40px; align-items: center; grid-template-columns: 1fr; }
