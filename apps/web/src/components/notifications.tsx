@@ -9,6 +9,7 @@ const EVENTS: Array<{ v: string; l: string }> = [
   { v: "incident.created", l: "New incident" },
   { v: "incident.severity_raised", l: "Severity raised" },
   { v: "incident.campaign_expanded", l: "Campaign gained a new actor" },
+  { v: "incident.stage_advanced", l: "Attack progressed to a new stage" },
 ];
 type Form = {
   id?: string; kind: "slack" | "email"; name: string; enabled: boolean; minSeverity: string; events: string[]; redactEntities: boolean;

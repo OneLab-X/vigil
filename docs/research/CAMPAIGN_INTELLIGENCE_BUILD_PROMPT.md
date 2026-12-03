@@ -295,6 +295,27 @@ Playwright e2e on demo seed: open campaign → graph renders → reject a link �
 
 **Acceptance:** demo campaign readable end to end without AI; graph API p95 < 500 ms for 2k nodes.
 
+**As built (feat/campaign-p4-reconstruction):**
+- `packages/core/src/campaign/`: 14 stages (ATT&CK tactic order incl. command and control), `stageOfTactic` (names,
+  slugs, TA ids), `campaignStage` (attempted vs achieved), `stageSeverityFloor` (credential access/discovery → high,
+  lateral movement+ → critical), `summarizeCampaign`. Success = any of the finding's *own* sampled events with
+  2xx/3xx or status success. `incidents.stage | attempted_stage` (migration 0013); `refreshStage` runs after every
+  correlation, merge and split.
+- `incidents.kind = campaign` now means ≥ 2 actors of one kind (`isMultiActor`), not "ip + principal".
+- Read models: `/incidents/{id}/campaign | graph | timeline`. Graph caps 200 detections / 300 entities (`truncated`),
+  derived netblock/asn edges via ip attributes, `linking` marks link-reason entities. Timeline caps 2,000 events and
+  40 lanes (rest → "other"), lanes in first-seen order, gaps > 1 h. Measured < 35 ms on the demo; not measured at 2k
+  nodes (the caps keep responses bounded).
+- UI: `apps/web/src/components/campaign.tsx` — hand-drawn SVG (layered graph, swim lanes), no new dependency;
+  stage colour in four bands with labels/legend (colour is never the only cue); keyboard-selectable graph nodes;
+  list fallbacks for graph and timeline.
+- Link reasons carry `entity.label` (client family, ASN org) so explanations are readable.
+- VGL-BHV-001 MITRE mapping narrowed to Reconnaissance (T1530 Collection would have pushed plain enumeration to a
+  late stage and critical severity). Tenants that already have the old row keep it until edited.
+- Demo: `buildDemoCampaign()` (8 rotating IPs enumerate, then a service account from one of those IPs explores IAM
+  and reads secrets) → one campaign incident at stage discovery; demo tenant runs `correlation.mode = campaign`.
+  Screenshot script adds 30–32 campaign shots (images not regenerated here).
+
 ---
 
 ## Phase 5 — Evidence-grounded campaign investigation

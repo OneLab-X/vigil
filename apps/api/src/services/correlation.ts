@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, gte, inArray, isNull, lt, or, sql, gt } from "drizzle-orm";
 import {
-  CORRELATION_VERSION, CorrelationConfigSchema, DEFAULT_CORRELATION_CONFIG, actorCount, absorb, assignFinding, clusterFindings, computeFeatures,
+  CORRELATION_VERSION, CorrelationConfigSchema, DEFAULT_CORRELATION_CONFIG, actorCount, isMultiActor, absorb, assignFinding, clusterFindings, computeFeatures,
   derivedOf, maxSeverity, newAgg, entityKey,
   type CampaignAgg, type CorrelationConfig, type Decision, type DetectableEvent, type EntityObs, type FindingNode, type LinkScore, type Severity, type TimingSig,
 } from "@vigil/core";
@@ -13,6 +13,7 @@ import { env } from "../env.js";
 import { audit } from "../lib/audit.js";
 import { pgQueue } from "../lib/queue.js";
 import { enqueueIncidentAlert } from "./notifications.js";
+import { refreshStage } from "./campaign.js";
 
 export const ACTIVE_STATUSES = ["new", "investigating", "needs_review", "confirmed", "remediation_pending"] as const;
 type FindingRow = typeof findings.$inferSelect;
@@ -50,6 +51,8 @@ const prevalenceOf = (attrs: unknown): number | null => {
 const toObs = (e: { type: string; value: string; attributes: unknown }): EntityObs => ({
   type: e.type as EntityObs["type"], value: e.value, prevalence: prevalenceOf(e.attributes),
   ipClass: (e.attributes as any)?.ip_class ?? null, uaClass: (e.attributes as any)?.ua_class ?? null,
+  label: e.type === "user_agent_fp" ? String((e.attributes as any)?.family ?? (e.attributes as any)?.sample ?? "").slice(0, 80) || null
+    : e.type === "asn" ? ((e.attributes as any)?.org ?? null) : null,
 });
 
 function rowToDetectable(e: typeof securityEvents.$inferSelect): DetectableEvent {
@@ -259,17 +262,18 @@ export async function correlateCampaigns(tx: Tx, tenantId: string, findingIds: s
     const sev = maxSeverity(inc!.severity as Severity, f.severity as Severity);
     await tx.update(findings).set({ incidentId: inc!.id }).where(eq(findings.id, f.id));
     await attachEvents(tx, tenantId, inc!.id, f.id, f.eventIds as string[]);
-    const actorsAfter = actorCount((await loadAggs(tx, [inc!]))[0]!);
+    const after = (await loadAggs(tx, [inc!]))[0]!;
+    const actorsAfter = actorCount(after);
     await tx.update(incidents).set({
       severity: sev, firstSeen: f.firstSeen < inc!.firstSeen ? f.firstSeen : inc!.firstSeen, lastSeen: f.lastSeen > inc!.lastSeen ? f.lastSeen : inc!.lastSeen,
       campaign: aggJson(agg, inc!.campaign as CampaignJson), campaignScore: Math.max(inc!.campaignScore ?? 0, d.link.score),
-      kind: actorsAfter >= 2 ? "campaign" : inc!.kind, updatedAt: new Date(),
+      kind: isMultiActor(after) ? "campaign" : inc!.kind, updatedAt: new Date(),
     }).where(eq(incidents.id, inc!.id));
     await link(tx, tenantId, inc!.id, f.id, d.action === "bridge" ? "bridge" : "attach", d.link);
     await decision(tx, tenantId, inc!.id, d.action, SYSTEM, null, { finding_id: f.id, score: d.link.score, considered });
     await audit(tx, { tenantId, actorType: "system", actorId: "correlator", action: "incident.finding_attached", targetType: "incident", targetId: inc!.id, details: { finding_id: f.id, score: d.link.score, decision: d.action } });
     if (sev !== inc!.severity) await enqueueIncidentAlert(tx, tenantId, inc!.id, "incident.severity_raised", sev);
-    if (actorsAfter > actorsBefore && actorsAfter >= 2) await enqueueIncidentAlert(tx, tenantId, inc!.id, "incident.campaign_expanded", sev, String(actorsAfter));
+    if (actorsAfter > actorsBefore && isMultiActor(after)) await enqueueIncidentAlert(tx, tenantId, inc!.id, "incident.campaign_expanded", sev, String(actorsAfter));
     touched.add(inc!.id);
   }
   return [...touched];
@@ -292,8 +296,9 @@ export async function rebuildIncident(tx: Tx, tenantId: string, incidentId: stri
   const sev = fs.reduce<Severity>((s, f) => maxSeverity(s, f.severity as Severity), "info");
   await tx.update(incidents).set({
     campaign: aggJson(agg, inc.campaign as CampaignJson), firstSeen: new Date(agg.firstSeen), lastSeen: new Date(agg.lastSeen),
-    severity: maxSeverity(sev, "info"), kind: actorCount(full!) >= 2 ? "campaign" : "single", updatedAt: new Date(),
+    severity: maxSeverity(sev, "info"), kind: isMultiActor(full!) ? "campaign" : "single", updatedAt: new Date(),
   }).where(eq(incidents.id, incidentId));
+  await refreshStage(tx, tenantId, incidentId);
 }
 
 /** Move all findings/events of `sourceIds` into `targetId`; sources are closed and point at the target. */

@@ -5,6 +5,7 @@ import { detectionRules, detectionRuns, findings, incidentEvents, incidentLinks,
 import { audit } from "../lib/audit.js";
 import { behaviorContext, recordObservations } from "./behavior.js";
 import { addIncidentEntities, correlateCampaigns, correlationSettings } from "./correlation.js";
+import { refreshStage } from "./campaign.js";
 import { pgQueue } from "../lib/queue.js";
 
 const MAX_EVENTS_PER_RUN = 100_000;
@@ -102,6 +103,7 @@ export async function runDetection(db: Db, tenantId: string, window: { start: Da
     }
     const { mode } = await correlationSettings(tx, tenantId);
     const incidentIds = mode === "campaign" ? await correlateCampaigns(tx, tenantId, newFindingIds) : await correlate(tx, tenantId, newFindingIds);
+    for (const id of incidentIds) await refreshStage(tx, tenantId, id);
     await tx.update(detectionRuns).set({ status: "succeeded", rulesEvaluated: rules.length, findingsCreated: created, finishedAt: new Date() }).where(eq(detectionRuns.id, run!.id));
     await audit(tx, { tenantId, actorType: "system", actorId: "detection-engine", action: "detection.run", targetType: "detection_run", targetId: run!.id, details: { events: events.length, lookback_events: allEvents.length - events.length, rules: rules.length, hits: hits.length, created, incidents: incidentIds.length, behavior_observations: observations } });
     return { runId: run!.id, events: events.length, rules: rules.length, hits: hits.length, findingsCreated: created, incidentIds };

@@ -23,7 +23,8 @@ export const BEHAVIOR_SEED_RULES: RuleDefinition[] = [
       ],
     },
     conditions: {}, severity: "medium", confidence: 0.7, enabled: false,
-    mitre: [{ tactic: "Reconnaissance", technique: "T1595.003", name: "Wordlist Scanning" }, { tactic: "Collection", technique: "T1530", name: "Data from Cloud Storage" }],
+    // reconnaissance only: walking ids is not evidence of data collection (that would wrongly advance the kill chain)
+    mitre: [{ tactic: "Reconnaissance", technique: "T1595.003", name: "Wordlist Scanning" }],
   },
   {
     ruleId: "VGL-BHV-002", name: "Adaptive probing after denial",

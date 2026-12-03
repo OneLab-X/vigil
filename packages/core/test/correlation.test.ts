@@ -118,3 +118,14 @@ describe("campaign correlation", () => {
     expect(l.reasons).toEqual([]);
   });
 });
+
+describe("multi-actor", () => {
+  it("one identity from its one IP is not a campaign; two IPs or two identities are", async () => {
+    const { isMultiActor } = await import("../src/index.js");
+    const agg = (es: EntityObs[]) => ({ entities: new Map(es.map((x) => [`${x.type}:${x.value}`, x])) });
+    expect(isMultiActor(agg([e("principal", "p"), e("ip", "203.0.113.1")]))).toBe(false);
+    expect(isMultiActor(agg([e("ip", "203.0.113.1"), e("ip", "203.0.113.2")]))).toBe(true);
+    expect(isMultiActor(agg([e("principal", "a"), e("principal", "b")]))).toBe(true);
+    expect(isMultiActor(agg([e("netblock", "x"), e("user_agent_fp", "y")]))).toBe(false);
+  });
+});

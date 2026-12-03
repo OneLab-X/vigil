@@ -11,6 +11,8 @@ export interface EntityObs {
   ipClass?: IpClass | null;
   /** extra descriptive attribute used by weights (user_agent_fp ua_class) */
   uaClass?: string | null;
+  /** human-readable label for explanations (e.g. the client family for a fingerprint) */
+  label?: string | null;
 }
 
 export interface TimingSig { cv: number | null; rate: number | null }
@@ -43,7 +45,7 @@ export interface CampaignAgg {
 }
 
 export type LinkReason =
-  | { kind: "shared_entity"; entity: { type: EntityType; value: string }; strength: "strong" | "weak"; weight: number; prevalence: number | null }
+  | { kind: "shared_entity"; entity: { type: EntityType; value: string; label?: string }; strength: "strong" | "weak"; weight: number; prevalence: number | null }
   | { kind: "target_overlap"; similarity: number; shared: string[]; weight: number }
   | { kind: "timing"; a: TimingSig; b: TimingSig; weight: number }
   | { kind: "same_rule"; ruleId: string; weight: number };

@@ -72,7 +72,8 @@ export function scoreLink(node: FindingNode, agg: CampaignAgg, cfg: CorrelationC
     if (!other) continue;
     const w = entityWeight(e, other, ctx);
     if (!w || w.weight <= 0) continue;
-    reasons.push({ kind: "shared_entity", entity: { type: e.type, value: e.value }, strength: w.strength, weight: w.weight, prevalence: e.prevalence ?? other.prevalence });
+    const label = e.label ?? other.label;
+    reasons.push({ kind: "shared_entity", entity: { type: e.type, value: e.value, ...(label ? { label } : {}) }, strength: w.strength, weight: w.weight, prevalence: e.prevalence ?? other.prevalence });
     score += w.weight;
     if (w.strength === "strong") strong = true; else weakKinds.add(e.type);
   }
@@ -174,6 +175,16 @@ export function newAgg(id: string, node: FindingNode): CampaignAgg {
 
 /** Distinct actor identities (ip / principal / access key) in a campaign. */
 export const actorCount = (agg: CampaignAgg) => [...agg.entities.values()].filter((e) => ACTOR_TYPES.has(e.type)).length;
+
+/**
+ * A campaign involves several actors of the same kind: ≥ 2 source IPs, ≥ 2 identities or ≥ 2 access keys. One identity
+ * calling from its one IP is a single actor (counted as two entities, but not a campaign).
+ */
+export function isMultiActor(agg: Pick<CampaignAgg, "entities">): boolean {
+  const n: Record<string, number> = {};
+  for (const e of agg.entities.values()) if (ACTOR_TYPES.has(e.type)) n[e.type] = (n[e.type] ?? 0) + 1;
+  return Object.values(n).some((c) => c >= 2);
+}
 
 /**
  * Cluster findings in time order with the same incremental algorithm the live correlator uses (dry-run replay,

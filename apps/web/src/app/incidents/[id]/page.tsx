@@ -7,6 +7,7 @@ import { api, useAct, useApi } from "@/lib/api";
 import { cn, fmtTime, pct } from "@/lib/utils";
 import { useCan } from "@/components/shell";
 import { EventDrawer } from "@/components/event-drawer";
+import { CampaignGraph, CampaignHeader, CampaignTimeline, WhyLinked } from "@/components/campaign";
 import { Button, Card, ErrorBox, Input, Json, Loading, Select, Severity, Status, Table, Tabs, Tag, Td, Textarea, Verdict } from "@/components/ui";
 
 const MASK_NAMES: Record<string, string> = { IP: "IPs", EMAIL: "emails", USER: "users", SVC: "service accounts", ROLE: "roles", ACCOUNT: "accounts", RESOURCE: "resources" };
@@ -18,7 +19,7 @@ export default function IncidentWorkspace() {
   const key = ["incident", id];
   const q = useApi<any>(key, `/incidents/${id}`, { refetchInterval: 8_000 });
   const [eventId, setEventId] = React.useState<string | null>(null);
-  const [tab, setTab] = React.useState<"evidence" | "events" | "trace" | "audit">("evidence");
+  const [tab, setTab] = React.useState<"timeline" | "graph" | "links" | "evidence" | "events" | "trace" | "audit">("timeline");
   const ai = useApi<any>(["model-providers"], "/model-providers");
   const maskDefault: "on" | "off" = ai.data?.masking ?? "on";
   const investigate = useAct((v: { role: string; masking?: "on" | "off" }) => api(`/incidents/${id}/investigate`, { method: "POST", body: v }), [key]);
@@ -41,7 +42,7 @@ export default function IncidentWorkspace() {
           <div className="flex items-center gap-2 text-xs text-muted"><Link href="/incidents" className="hover:underline">Incidents</Link><span>/</span><span className="mono">{inc.caseId}</span></div>
           <h1 className="mt-1 text-xl font-semibold tracking-tight">{inc.title}</h1>
           <div className="mt-2 flex flex-wrap items-center gap-2">
-            <Severity value={inc.severity} /><Status value={inc.status} /><Tag className="mono">{inc.correlationKey}</Tag>
+            <Severity value={inc.severity} /><Status value={inc.status} />{inc.kind === "campaign" ? <Tag className="text-accent">campaign</Tag> : <Tag className="mono">{inc.correlationKey}</Tag>}
             <span className="text-xs text-muted">{fmtTime(inc.firstSeen)} → {fmtTime(inc.lastSeen)}</span>
           </div>
         </div>
@@ -81,13 +82,18 @@ export default function IncidentWorkspace() {
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="space-y-4 min-w-0">
+          <CampaignHeader incidentId={id} inc={inc} />
           <VerdictPanel d={d} verdict={verdict} contract={contract} evLink={evLink} incidentId={id} queryKey={key} />
 
           <Card pad={false}>
-            <div className="px-2"><Tabs value={tab} onChange={setTab} tabs={[
+            <div className="overflow-x-auto px-2"><Tabs value={tab} onChange={setTab} tabs={[
+              { id: "timeline", label: "Timeline" }, { id: "graph", label: "Graph" }, { id: "links", label: `Why linked (${d.findings.length})` },
               { id: "evidence", label: `Evidence (${d.evidence.length})` }, { id: "events", label: `Supporting events (${d.events.length})` },
               { id: "trace", label: `AI reasoning trace (${d.toolCalls.length})` }, { id: "audit", label: `Audit history (${d.audit.length})` },
             ]} /></div>
+            {tab === "timeline" && <CampaignTimeline incidentId={id} onOpenEvent={setEventId} />}
+            {tab === "graph" && <CampaignGraph incidentId={id} />}
+            {tab === "links" && <WhyLinked incidentId={id} onChanged={() => q.refetch()} />}
             {tab === "evidence" && (
               <Table head={["", "Claim", "Event", "Time", "Source IP", "Action", "Result"]} empty="No AI evidence yet. Run an investigation.">
                 {d.evidence.map((e: any) => (

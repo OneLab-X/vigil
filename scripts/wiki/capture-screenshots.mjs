@@ -41,10 +41,15 @@ const go = async (path, name, opts) => { await page.goto(`${base}${path}`); awai
 await go("/", "02-overview");
 await go("/incidents", "03-incidents");
 const incidents = await page.evaluate(async () => (await (await fetch("/api/v1/incidents?limit=100")).json()).items);
-const brute = incidents.find((i) => i.correlationKey.startsWith("sourceIp:198.51.100.77"));
+const brute = incidents.find((i) => i.primaryEntity?.value === "198.51.100.77" || i.correlationKey.startsWith("sourceIp:198.51.100.77"));
+const campaign = incidents.find((i) => i.kind === "campaign");
 await go(`/incidents/${brute.id}`, "04-incident-detail");
 for (const [label, name] of [["Supporting events", "05-incident-events"], ["AI reasoning trace", "06-incident-ai-trace"], ["Audit history", "07-incident-audit"]]) {
   await clickText(page, label); await shot(page, name);
+}
+if (campaign) {
+  await go(`/incidents/${campaign.id}`, "30-campaign-timeline");
+  for (const [label, name] of [["Graph", "31-campaign-graph"], ["Why linked", "32-campaign-why-linked"]]) { await clickText(page, label); await shot(page, name); }
 }
 await go("/events", "08-event-explorer");
 await page.locator("tbody tr.cursor-pointer").first().click(); await shot(page, "09-event-drawer", { full: false });

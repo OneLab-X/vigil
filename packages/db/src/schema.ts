@@ -338,6 +338,9 @@ export const incidents = pgTable("incidents", {
   /** correlator aggregate: { targets, timings, rule_ids, accounts, finding_count, continuation_of } */
   campaign: jsonb("campaign").notNull().default({}),
   mergedInto: uuid("merged_into"),
+  /** furthest kill-chain stage with a successful event / furthest stage attempted (migration 0013) */
+  stage: text("stage"),
+  attemptedStage: text("attempted_stage"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [

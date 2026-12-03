@@ -34,6 +34,14 @@ Release notes for each GitHub release are taken from the matching section of thi
   (`POST /incident-links/{id}/reject`, optionally marking the linking entity as shared infrastructure). Dry-run
   comparison before switching modes: `POST /correlation/replay`. New alert event `incident.campaign_expanded`.
   Related-incident lookup for agents now matches any involved entity. Migration `0012`.
+- Campaign intelligence, phase 4 — campaign reconstruction. Incidents carry a kill-chain **stage** (furthest stage
+  reached with a successful event) and **attempted stage**; reaching credential access/discovery raises severity to at
+  least high, lateral movement or later to critical, with a new `incident.stage_advanced` alert. New read endpoints
+  `GET /incidents/{id}/campaign` (deterministic summary), `/graph` and `/timeline`. The incident workspace gains a
+  campaign overview with a stage bar, an actor swim-lane timeline, an entity graph with a list view, and a "Why
+  linked" panel with reject / split / merge. The incident list shows kind, stage and actor count and filters by kind.
+  Campaign incidents need several actors of one kind (≥ 2 IPs, identities or keys). The demo organization uses
+  campaign correlation and includes a distributed reconnaissance campaign. Migration `0013`.
 - Optional offline ASN enrichment: mount an ip2asn TSV dataset with `VIGIL_IPINTEL_FILE`; Vigil never looks IPs up
   online.
 - `vigil-admin backfill-entities [--since ISO] [--org SLUG]` and `vigil-admin compute-prevalence [--org SLUG]`.

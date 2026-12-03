@@ -14,7 +14,8 @@ import fs from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
 import { sql } from "drizzle-orm";
-import { buildScenarios, normalizeCloudTrail, normalizeGcpEntry, type CloudConnector } from "@vigil/core";
+import { buildDemoCampaign, buildScenarios, normalizeCloudTrail, normalizeGcpEntry, type CloudConnector } from "@vigil/core";
+import { tenants, withTenant } from "@vigil/db";
 import { buildApp } from "./app.js";
 import { closeDb, getDb } from "./db.js";
 import { env } from "./env.js";
@@ -36,7 +37,8 @@ await new Promise<void>((r) => agent.listen(agentPort, "127.0.0.1", () => r()));
 
 // ---------- fixture connector ----------
 const scenarios = buildScenarios(new Date(Date.now() - 3 * 3600_000));
-const gcpRaw = scenarios.flatMap((s) => s.gcp ?? []);
+// + a distributed reconnaissance campaign (rotating IPs → cloud identity) shown with campaign correlation
+const gcpRaw = [...scenarios.flatMap((s) => s.gcp ?? []), ...buildDemoCampaign(new Date(Date.now() - 2 * 3600_000))];
 const awsRaw = scenarios.flatMap((s) => s.aws ?? []);
 const isAudit = (e: any) => String(e.logName ?? "").includes("cloudaudit");
 const fixture = (provider: "gcp" | "aws"): CloudConnector => ({
@@ -78,6 +80,8 @@ await addMember(db, tenantId, admin, "admin");
 await addMember(db, tenantId, analyst, "analyst");
 await addMember(db, tenantId, reviewer, "analyst");
 await addMember(db, tenantId, viewer, "viewer");
+// the demo organization uses campaign correlation (VIGIL_CORRELATION_MODE default stays legacy)
+await withTenant(db, { tenantId }, (tx) => tx.update(tenants).set({ settings: sql`${tenants.settings} || '{"correlation":{"mode":"campaign"}}'::jsonb` }).where(sql`id = ${tenantId}`));
 
 class Session {
   cookie = ""; csrf = "";
@@ -131,7 +135,7 @@ await drainOnce(db, 500);
 // ---------- agents: triage every case; full investigation on the brute-force case ----------
 const ATTACKER = "198.51.100.77";
 const incidents = (await o.get("/incidents?limit=100")).items as any[];
-const brute = incidents.find((i) => i.correlationKey === `sourceIp:${ATTACKER}`);
+const brute = incidents.find((i) => i.primaryEntity?.value === ATTACKER && i.kind !== "campaign");
 const handled = new Set<string>();
 for (let round = 0; round < 4; round++) {
   for (const run of runs.filter((r) => !handled.has(r.run_id))) {

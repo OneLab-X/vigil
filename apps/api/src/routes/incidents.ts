@@ -12,6 +12,7 @@ import { pgQueue } from "../lib/queue.js";
 import { getDb } from "../db.js";
 import { startAgentRun } from "../services/investigation.js";
 import { enqueueIncidentAlert } from "../services/notifications.js";
+import { incidentGraph, incidentSummary, incidentTimeline } from "../services/campaign.js";
 import { ACTIVE_STATUSES, mergeIncidents, rejectLink, replayCorrelation, splitFindings } from "../services/correlation.js";
 import { SEVERITY_ORDER, type Severity } from "@vigil/core";
 
@@ -31,18 +32,22 @@ export const TRANSITIONS: Record<Status, Status[]> = {
 
 route(incidentRoutes, "get", "/incidents", {
   summary: "List incidents", tags: ["incidents"],
-  query: Pagination.extend({ status: z.string().max(32).optional(), severity: z.string().max(16).optional(), open: z.coerce.boolean().optional() }),
+  query: Pagination.extend({ status: z.string().max(32).optional(), severity: z.string().max(16).optional(), open: z.coerce.boolean().optional(), kind: z.enum(["single", "campaign"]).optional() }),
 }, async (c, { query }) =>
   tenantTx(c, "read", async (tx) => {
     const w = [];
     if (query.status) w.push(eq(incidents.status, query.status as Status));
     if (query.severity) w.push(eq(incidents.severity, query.severity as any));
     if (query.open) w.push(inArray(incidents.status, ["new", "investigating", "needs_review", "confirmed", "remediation_pending"]));
+    if (query.kind) w.push(eq(incidents.kind, query.kind));
     const rows = await tx.select({ i: incidents, verdict: investigationVerdicts.verdict, confidence: investigationVerdicts.confidence, reviewStatus: investigationVerdicts.reviewStatus, assignee: users.displayName })
       .from(incidents).leftJoin(investigationVerdicts, eq(investigationVerdicts.id, incidents.currentVerdictId)).leftJoin(users, eq(users.id, incidents.assigneeId))
       .where(w.length ? and(...w) : undefined).orderBy(desc(incidents.lastSeen)).limit(query.limit).offset(query.offset);
     const counts = await tx.select({ incidentId: incidentEvents.incidentId, n: sql<number>`count(*)::int` }).from(incidentEvents).groupBy(incidentEvents.incidentId);
-    return c.json({ items: rows.map((r) => ({ ...r.i, caseId: `CASE-${String(r.i.caseNumber).padStart(4, "0")}`, verdict: r.verdict, confidence: r.confidence, reviewStatus: r.reviewStatus, assignee: r.assignee, eventCount: counts.find((x) => x.incidentId === r.i.id)?.n ?? 0 })) });
+    const ids = rows.map((r) => r.i.id);
+    const actors = ids.length ? (await tx.execute(sql`select ie.incident_id, count(distinct ie.entity_id)::int as n from incident_entities ie join entities e on e.id = ie.entity_id
+      where ie.incident_id = any(${`{${ids.join(",")}}`}::uuid[]) and e.type in ('ip', 'principal', 'access_key') group by 1`)) as unknown as Array<{ incident_id: string; n: number }> : [];
+    return c.json({ items: rows.map((r) => ({ ...r.i, campaign: undefined, caseId: `CASE-${String(r.i.caseNumber).padStart(4, "0")}`, verdict: r.verdict, confidence: r.confidence, reviewStatus: r.reviewStatus, assignee: r.assignee, eventCount: counts.find((x) => x.incidentId === r.i.id)?.n ?? 0, actorCount: actors.find((x) => x.incident_id === r.i.id)?.n ?? 0 })) });
   }));
 
 route(incidentRoutes, "get", "/incidents/{id}", { summary: "Incident workspace: case, evidence, verdicts, runs, notes, audit", tags: ["incidents"], params: IdParam }, async (c, { params }) =>
@@ -235,4 +240,25 @@ route(incidentRoutes, "post", "/correlation/replay", {
     const r = await replayCorrelation(tx, a.tenantId, { start, end });
     await a.audit({ action: "correlation.replay", targetType: "tenant", targetId: a.tenantId, details: { start: body.start, end: body.end, findings: r.findings, proposed: r.proposed_campaigns } });
     return c.json(r);
+  }));
+
+route(incidentRoutes, "get", "/incidents/{id}/campaign", { summary: "Deterministic campaign summary: actors, infrastructure, targets, stage, success vs attempts (no AI)", tags: ["incidents"], params: IdParam }, async (c, { params }) =>
+  tenantTx(c, "read", async (tx) => {
+    const r = await incidentSummary(tx, params.id);
+    if (!r) throw notFound("incident");
+    return c.json(r);
+  }));
+
+route(incidentRoutes, "get", "/incidents/{id}/graph", { summary: "Entity / finding graph of an incident (capped; see truncated)", tags: ["incidents"], params: IdParam }, async (c, { params }) =>
+  tenantTx(c, "read", async (tx) => {
+    const [inc] = await tx.select({ id: incidents.id }).from(incidents).where(eq(incidents.id, params.id));
+    if (!inc) throw notFound("incident");
+    return c.json(await incidentGraph(tx, params.id));
+  }));
+
+route(incidentRoutes, "get", "/incidents/{id}/timeline", { summary: "Actor swim-lane timeline with kill-chain stage and success per event (capped)", tags: ["incidents"], params: IdParam }, async (c, { params }) =>
+  tenantTx(c, "read", async (tx) => {
+    const [inc] = await tx.select({ id: incidents.id }).from(incidents).where(eq(incidents.id, params.id));
+    if (!inc) throw notFound("incident");
+    return c.json(await incidentTimeline(tx, params.id));
   }));
