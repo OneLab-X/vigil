@@ -1,5 +1,6 @@
 import type { CanonicalEvent, EventCategory, Severity } from "../types.js";
 import { redactDeep, redactString } from "../redact.js";
+import { credentialRef } from "../entities/credential.js";
 
 /** Subset of google.logging.v2.LogEntry we rely on. Everything optional: logs are untrusted. */
 export interface GcpLogEntry {
@@ -169,14 +170,18 @@ export function normalizeGcpEntry(e: GcpLogEntry, opts: { projectId: string; sou
         : cats.includes("security_policy.change") ? "security_policy.change"
         : cats.includes("iam.change") ? "iam.change" : "cloud.api_call",
       categories: cats,
-      normalized: redactDeep({
-        ocsf: { class_uid: 6003, class_name: "API Activity" },
-        audit: {
-          log: auditKind, method, service, status_code: code, status_message: str(pp.status?.message),
-          authorization: Array.isArray(pp.authorizationInfo) ? pp.authorizationInfo.slice(0, 10) : null,
-          request: pp.request ?? null,
-        },
-      }),
+      normalized: {
+        ...redactDeep({
+          ocsf: { class_uid: 6003, class_name: "API Activity" },
+          audit: {
+            log: auditKind, method, service, status_code: code, status_message: str(pp.status?.message),
+            authorization: Array.isArray(pp.authorizationInfo) ? pp.authorizationInfo.slice(0, 10) : null,
+            request: pp.request ?? null,
+          },
+        }),
+        // Hashed service-account key reference for correlation (key name kept out of normalized views).
+        credential: credentialRef("gcp_sa_key", str(pp.authenticationInfo?.serviceAccountKeyName)),
+      },
     };
   }
 

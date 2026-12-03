@@ -8,8 +8,9 @@ import { pgQueue } from "../lib/queue.js";
 import { audit } from "../lib/audit.js";
 import { env } from "../env.js";
 import { checkpointStore, connectorFor } from "./connectors.js";
+import { extractForEvent, recordEntities, type EventEntities } from "./entities.js";
 
-export interface StoreResult { inserted: number; duplicates: number; failed: number; eventIds: string[] }
+export interface StoreResult { inserted: number; duplicates: number; failed: number; eventIds: string[]; entities: number }
 
 /**
  * Persist a page of raw provider records: immutable raw blob + reference, then normalized
@@ -19,7 +20,8 @@ export async function storeRawPage(
   tx: Tx, ctx: { tenantId: string; cloudAccountId: string | null; logSourceId: string | null; sourceType: string },
   raws: unknown[], normalize: (raw: unknown) => CanonicalEvent,
 ): Promise<StoreResult> {
-  const res: StoreResult = { inserted: 0, duplicates: 0, failed: 0, eventIds: [] };
+  const res: StoreResult = { inserted: 0, duplicates: 0, failed: 0, eventIds: [], entities: 0 };
+  const byDedup = new Map<string, CanonicalEvent>();
   const rows: Array<typeof securityEvents.$inferInsert> = [];
   const resources = new Map<string, { type: string; id: string }>();
   for (const raw of raws) {
@@ -41,13 +43,19 @@ export async function storeRawPage(
       requestId: ev.requestId, normalizedEventType: ev.normalizedEventType, categories: ev.categories, originalPayloadReference: refId ?? null,
       normalizedPayload: ev.normalized, deduplicationKey: deduplicationKey(ev, json),
     });
+    byDedup.set(rows[rows.length - 1]!.deduplicationKey, ev);
   }
   for (let i = 0; i < rows.length; i += 500) {
     const chunk = rows.slice(i, i + 500);
-    const ins = await tx.insert(securityEvents).values(chunk).onConflictDoNothing().returning({ id: securityEvents.id });
+    const ins = await tx.insert(securityEvents).values(chunk).onConflictDoNothing()
+      .returning({ id: securityEvents.id, dedup: securityEvents.deduplicationKey, ts: securityEvents.eventTimestamp });
     res.inserted += ins.length;
     res.duplicates += chunk.length - ins.length;
     res.eventIds.push(...ins.map((r) => r.id));
+    // Entities only for newly inserted events: duplicates were already counted when first stored.
+    const items: EventEntities[] = [];
+    for (const r of ins) { const ev = byDedup.get(r.dedup); if (ev) items.push({ eventId: r.id, eventTimestamp: r.ts, refs: extractForEvent(ev) }); }
+    res.entities += (await recordEntities(tx, ctx.tenantId, items)).entities;
   }
   if (ctx.cloudAccountId && resources.size) {
     await tx.insert(cloudResources).values([...resources.values()].slice(0, 500).map((r) => ({ tenantId: ctx.tenantId, cloudAccountId: ctx.cloudAccountId!, resourceType: r.type, resourceId: r.id })))

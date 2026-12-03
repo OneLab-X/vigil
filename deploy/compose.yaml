@@ -19,6 +19,8 @@ x-api-env: &api-env
   VIGIL_DEFAULT_MODEL: ${VIGIL_DEFAULT_MODEL}
   VIGIL_MAX_PAGES_PER_JOB: ${VIGIL_MAX_PAGES_PER_JOB}
   VIGIL_INGEST_LAG_MINUTES: ${VIGIL_INGEST_LAG_MINUTES}
+  # Offline IP→ASN enrichment: set only when a dataset file is mounted (see x-ipintel)
+  VIGIL_IPINTEL_PATH: ${VIGIL_IPINTEL_FILE:+/data/ipintel/ip2asn.tsv}
   VIGIL_ALERT_CAP: ${VIGIL_ALERT_CAP:-20}
   VIGIL_SLACK_WEBHOOK_HOSTS: ${VIGIL_SLACK_WEBHOOK_HOSTS:-}
   VIGIL_AWS_PRINCIPAL_ARN: ${VIGIL_AWS_PRINCIPAL_ARN:-}
@@ -42,6 +44,13 @@ x-azure-token: &azure-token
   type: bind
   source: ${VIGIL_AZURE_FEDERATED_TOKEN_FILE:-./empty-credentials.json}
   target: /secrets/azure-federated-token
+  read_only: true
+
+# Optional operator-supplied IP→ASN dataset (read-only). Never downloaded by Vigil.
+x-ipintel: &ipintel
+  type: bind
+  source: ${VIGIL_IPINTEL_FILE:-./empty-credentials.json}
+  target: /data/ipintel/ip2asn.tsv
   read_only: true
 
 services:
@@ -100,7 +109,7 @@ services:
     environment:
       <<: *api-env
       VIGIL_RUN_WORKER: "0"
-    volumes: [*gcp-creds, *azure-token]
+    volumes: [*gcp-creds, *azure-token, *ipintel]
     depends_on:
       migrate: { condition: service_completed_successfully }
     networks: [backend]
@@ -110,7 +119,7 @@ services:
     restart: unless-stopped
     environment: *api-env
     command: ["node", "--import", "tsx", "src/worker-main.ts"]
-    volumes: [*gcp-creds, *azure-token]
+    volumes: [*gcp-creds, *azure-token, *ipintel]
     healthcheck:
       test: ["CMD", "node", "-e", "const t=+require('fs').readFileSync('/tmp/vigil-worker-heartbeat','utf8');process.exit(Date.now()-t<300000?0:1)"]
       interval: 30s

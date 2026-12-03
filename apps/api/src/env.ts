@@ -32,4 +32,6 @@ export const env = {
   /** Operations page: a log source whose watermark is older than this is "lagging". */
   opsLagThresholdMinutes: Number(process.env.VIGIL_OPS_LAG_THRESHOLD_MINUTES ?? 30),
   secureCookies: process.env.NODE_ENV === "production",
+  /** Optional offline IP→ASN dataset(s), "ip2asn" TSV format, comma-separated paths. Unset ⇒ no ASN enrichment. */
+  ipIntelPath: process.env.VIGIL_IPINTEL_PATH ?? "",
 };

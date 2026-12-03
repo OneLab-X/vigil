@@ -1,5 +1,6 @@
 import type { CanonicalEvent, EventCategory } from "../types.js";
 import { redactDeep } from "../redact.js";
+import { credentialRef } from "../entities/credential.js";
 
 /** CloudTrail record (management events). All fields optional — untrusted input. */
 export interface CloudTrailRecord {
@@ -17,7 +18,7 @@ export interface CloudTrailRecord {
   recipientAccountId?: string;
   readOnly?: boolean;
   eventType?: string;
-  userIdentity?: { type?: string; arn?: string; principalId?: string; accountId?: string; userName?: string; invokedBy?: string };
+  userIdentity?: { type?: string; arn?: string; principalId?: string; accountId?: string; userName?: string; invokedBy?: string; accessKeyId?: string };
   requestParameters?: Record<string, unknown> | null;
   responseElements?: Record<string, unknown> | null;
   resources?: Array<{ ARN?: string; type?: string }>;
@@ -79,14 +80,18 @@ export function normalizeCloudTrail(r: CloudTrailRecord, opts: { accountId?: str
     normalizedEventType: primary,
     categories: cats,
     providerEventId: r.eventID ?? null,
-    normalized: redactDeep({
-      ocsf: { class_uid: primary.startsWith("auth") ? 3002 : 6003, class_name: primary.startsWith("auth") ? "Authentication" : "API Activity" },
-      aws: {
-        event_source: r.eventSource ?? null, event_name: r.eventName ?? null, error_code: r.errorCode ?? null,
-        error_message: r.errorMessage ?? null, read_only: r.readOnly ?? null, identity_type: r.userIdentity?.type ?? null,
-        invoked_by: r.userIdentity?.invokedBy ?? null, source_ip_address_raw: r.sourceIPAddress ?? null,
-        request_parameters: r.requestParameters ?? null,
-      },
-    }),
+    normalized: {
+      ...redactDeep({
+        ocsf: { class_uid: primary.startsWith("auth") ? 3002 : 6003, class_name: primary.startsWith("auth") ? "Authentication" : "API Activity" },
+        aws: {
+          event_source: r.eventSource ?? null, event_name: r.eventName ?? null, error_code: r.errorCode ?? null,
+          error_message: r.errorMessage ?? null, read_only: r.readOnly ?? null, identity_type: r.userIdentity?.type ?? null,
+          invoked_by: r.userIdentity?.invokedBy ?? null, source_ip_address_raw: r.sourceIPAddress ?? null,
+          request_parameters: r.requestParameters ?? null,
+        },
+      }),
+      // Hashed key reference for correlation; the key id itself never enters normalized views (redaction policy).
+      credential: credentialRef(r.userIdentity?.accessKeyId?.startsWith("ASIA") ? "aws_session_key" : "aws_access_key", r.userIdentity?.accessKeyId),
+    },
   };
 }

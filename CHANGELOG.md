@@ -7,6 +7,16 @@ Release notes for each GitHub release are taken from the matching section of thi
 ## [Unreleased]
 
 ### Added
+- Campaign intelligence, phase 1 — entity foundation. Every ingested event now yields typed entities (`ip`,
+  `netblock`, `asn`, `principal`, `access_key`, `user_agent_fp`, `path_template`, `resource`, `account`) stored in the
+  new `entities` / `event_entities` tables (migration `0010`, row-level security, retention-aware). URL paths are
+  templated (`/api/users/{int}`), user agents fingerprinted and classed (an `ai_agent_declared` class only when the
+  client names itself as an AI agent), and AWS access keys / GCP service-account keys are linked by hashed reference
+  only. Entity prevalence (share of actors seen with an entity over 7 days) is recomputed every 6 hours so shared NAT,
+  CDN and common user agents can be discounted by the upcoming campaign correlator.
+- Optional offline ASN enrichment: mount an ip2asn TSV dataset with `VIGIL_IPINTEL_FILE`; Vigil never looks IPs up
+  online.
+- `vigil-admin backfill-entities [--since ISO] [--org SLUG]` and `vigil-admin compute-prevalence [--org SLUG]`.
 - Member management: owners can add people, change roles and remove members under Settings → Members
   (`POST/PATCH/DELETE /api/v1/members`). New accounts get a one-time password shown once; existing accounts are
   linked without changing their password. Last-owner and self-demotion guards; all changes are audited.

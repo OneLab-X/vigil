@@ -23,3 +23,4 @@ export * from "./fixtures/azure.js";
 export * from "./fixtures/datadog.js";
 export * from "./fixtures/newrelic.js";
 export * from "./masking.js";
+export * from "./entities/index.js";

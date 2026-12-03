@@ -7,6 +7,7 @@ import { runIngestionJob, scheduleIncremental } from "./services/ingestion.js";
 import { runDetection } from "./services/detection.js";
 import { handleRunTimeout, startAgentRun } from "./services/investigation.js";
 import { handleNotify, handleNotifyChannel, handleNotifySummary } from "./services/notifications.js";
+import { computePrevalence } from "./services/entities.js";
 
 export async function processJob(db: Db, job: { id: string; tenantId: string; type: string; payload: any }) {
   switch (job.type) {
@@ -26,6 +27,7 @@ export async function processJob(db: Db, job: { id: string; tenantId: string; ty
       if (t) await tx.execute(sql`select vigil_purge_expired_events(${job.tenantId}::uuid, ${t.days})`);
       await pruneLatency(tx);
     });
+    case "entity_prevalence": return void (await withTenant(db, { tenantId: job.tenantId }, (tx) => computePrevalence(tx, job.tenantId)));
     default: throw new Error(`unknown job type ${job.type}`);
   }
 }
@@ -54,6 +56,15 @@ export async function workerHeartbeat(db: Db, workerId: string) {
   await db.execute(sql`delete from worker_heartbeats where last_seen_at < now() - interval '1 day'`);
 }
 
+/** Entity prevalence once per tenant per 6-hour bucket (idempotency key dedupes across workers and ticks). */
+export async function schedulePrevalence(db: Db, now = new Date()) {
+  const bucket = `${now.toISOString().slice(0, 10)}T${String(Math.floor(now.getUTCHours() / 6) * 6).padStart(2, "0")}`;
+  const ids = (await db.execute(sql`select vigil_tenant_ids() as id`)) as unknown as Array<{ id: string }>;
+  for (const { id } of ids) {
+    await withTenant(db, { tenantId: id }, (tx) => pgQueue.enqueue(tx, id, "entity_prevalence", {}, { idempotencyKey: `prevalence:${id}:${bucket}`, maxAttempts: 3 }));
+  }
+}
+
 export function startWorker(db: Db, onTick?: () => void) {
   let stopped = false;
   let lastTick = 0;
@@ -64,7 +75,11 @@ export function startWorker(db: Db, onTick?: () => void) {
       onTick?.();
       if (Date.now() - lastBeat > 30_000) { lastBeat = Date.now(); await workerHeartbeat(db, workerId).catch(() => { /* best effort */ }); }
       try {
-        if (Date.now() - lastTick > 60_000) { lastTick = Date.now(); const n = await scheduleIncremental(db); if (n) console.log(JSON.stringify({ level: "info", msg: "scheduled incremental ingestion", sources: n })); }
+        if (Date.now() - lastTick > 60_000) {
+          lastTick = Date.now();
+          const n = await scheduleIncremental(db); if (n) console.log(JSON.stringify({ level: "info", msg: "scheduled incremental ingestion", sources: n }));
+          await schedulePrevalence(db);
+        }
         const n = await drainOnce(db, 20);
         if (!n) await new Promise((r) => setTimeout(r, 2000));
       } catch (e) {

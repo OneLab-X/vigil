@@ -201,6 +201,40 @@ export const securityEvents = pgTable("security_events", {
   index("security_events_categories_gin").using("gin", t.categories),
 ]);
 
+// ---------- entities (campaign intelligence, migration 0010) ----------
+/** Typed identifier derived from events (see packages/core/src/entities). One row per (tenant, type, value). */
+export const entities = pgTable("entities", {
+  id: id(),
+  tenantId: tenantId(),
+  type: text("type").notNull(), // ip | netblock | asn | principal | access_key | user_agent_fp | path_template | resource | account
+  value: text("value").notNull(),
+  firstSeen: timestamp("first_seen", { withTimezone: true }).notNull(),
+  lastSeen: timestamp("last_seen", { withTimezone: true }).notNull(),
+  eventCount: bigint("event_count", { mode: "number" }).notNull().default(0),
+  /** descriptive attributes (ua_class, ip_class, asn org, …) + `prevalence` computed by the prevalence job */
+  attributes: jsonb("attributes").notNull().default({}),
+  extractorVersion: integer("extractor_version").notNull().default(1),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("entities_tenant_type_value_uq").on(t.tenantId, t.type, t.value),
+  index("entities_tenant_type_seen_idx").on(t.tenantId, t.type, t.lastSeen),
+  // + partial expression indexes on ip entities' attributes->>'netblock' / 'asn' (migration 0010)
+]);
+
+/** Event ↔ entity association. Insert/delete only (events are immutable). */
+export const eventEntities = pgTable("event_entities", {
+  tenantId: uuid("tenant_id").notNull(), // no tenants FK on purpose (cascades via events/entities; RLS enforces)
+  eventId: uuid("event_id").notNull().references(() => securityEvents.id, { onDelete: "cascade" }),
+  entityId: uuid("entity_id").notNull().references(() => entities.id, { onDelete: "cascade" }),
+  role: text("role").notNull(), // actor | target | context
+  eventTimestamp: timestamp("event_timestamp", { withTimezone: true }).notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.eventId, t.entityId, t.role] }),
+  index("event_entities_entity_ts_idx").on(t.tenantId, t.entityId, t.eventTimestamp),
+  index("event_entities_tenant_ts_idx").on(t.tenantId, t.eventTimestamp),
+]);
+
 // ---------- detection ----------
 export const detectionRules = pgTable("detection_rules", {
   id: id(),
