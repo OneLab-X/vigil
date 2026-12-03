@@ -15,5 +15,10 @@ federation, instance roles, managed identity); service-account keys are refused 
 After saving, **Test** checks access and flags over-privileged credentials, then Vigil discovers available log sources
 you can enable and backfill for a time range.
 
+**Inventory** (Google Cloud, AWS, Azure) is optional and off by default. When an owner or admin turns it on, Vigil
+also reads who holds which permissions and which resources exist, daily, for the [[Exposure]] page, incident attack
+paths and verifying response steps. It needs extra read-only roles (listed in the self-hosting guide) and never
+writes.
+
 Per-provider setup: [Self-hosting guide → Connect your first source](https://github.com/OneLab-X/vigil/blob/main/docs/SELF_HOSTING.md#8-connect-your-first-source).
 Only owners and admins can add or change connections.

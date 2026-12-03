@@ -10,6 +10,8 @@ const EVENTS: Array<{ v: string; l: string }> = [
   { v: "incident.severity_raised", l: "Severity raised" },
   { v: "incident.campaign_expanded", l: "Campaign gained a new actor" },
   { v: "incident.stage_advanced", l: "Attack progressed to a new stage" },
+  { v: "response.plan_awaiting_approval", l: "Response plan awaiting approval" },
+  { v: "response.step_overdue", l: "Response step overdue" },
 ];
 type Form = {
   id?: string; kind: "slack" | "email"; name: string; enabled: boolean; minSeverity: string; events: string[]; redactEntities: boolean;

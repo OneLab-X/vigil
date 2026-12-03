@@ -461,6 +461,23 @@ hidden, health reported).
 **Acceptance:** demo campaign → approved plan with cut-point steps and copy-ready commands; zero code path that
 writes to customer cloud.
 
+**As built (feat/campaign-p7-response):**
+- Tables `response_playbooks` (versioned; seeds synced to existing tenants), `response_plans` (draft →
+  pending_approval → approved → completed; rejected / superseded), `response_plan_steps`, append-only
+  `response_plan_approvals` (migration 0015). Permissions `response:write` / `response:approve`.
+- Playbook steps start accepted, AI recommendations start proposed (unaccepted proposals are dropped on submit).
+  Regenerating supersedes an open plan; an approved plan blocks regeneration until completed.
+- Two-person rule: critical incidents need 2 approvals from different people, the submitter excluded (setting
+  `response.twoPersonForCritical`, default on). Approval sets due times by severity (4 h critical … 14 days info) and
+  proposes a pending `lesson` knowledge entry.
+- Verification: no_activity (60 min quiet window via `event_entities`), inventory_absent / public_absent (snapshot
+  newer than the step; a new snapshot re-queues waiting verifications), manual (note). Re-check every 15 min for up
+  to 2 days. Overdue alerts once per step.
+- Commands: validated + POSIX-quoted; unknown values as `<PLACEHOLDERS>`; hostile values produce no command (tested).
+  Accounts for the plan come from the incident's events (account entities are not linked per event).
+- Not built: UI to edit playbooks (API only: `POST /response-playbooks`), ticketing integration, the deferred
+  authorised-actions design (documented in ARCHITECTURE.md §3.G).
+
 ---
 
 ## Phase 8 — Evaluation, false positives and CI gate

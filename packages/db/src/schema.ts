@@ -281,6 +281,79 @@ export const inventorySnapshots = pgTable("inventory_snapshots", {
   collectedAt: timestamp("collected_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index("inventory_snapshots_conn_idx").on(t.tenantId, t.connectionId, t.collectedAt)]);
 
+// ---------- response (migration 0015) ----------
+export const responsePlaybooks = pgTable("response_playbooks", {
+  id: id(),
+  tenantId: tenantId(),
+  playbookId: text("playbook_id").notNull(),
+  version: integer("version").notNull().default(1),
+  /** Playbook from packages/core/src/response/types.ts */
+  definition: jsonb("definition").notNull(),
+  enabled: boolean("enabled").notNull().default(true),
+  owner: text("owner"),
+  createdBy: uuid("created_by").references(() => users.id),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex("response_playbooks_uq").on(t.tenantId, t.playbookId, t.version)]);
+
+export const responsePlans = pgTable("response_plans", {
+  id: id(),
+  tenantId: tenantId(),
+  incidentId: uuid("incident_id").notNull().references(() => incidents.id, { onDelete: "cascade" }),
+  version: integer("version").notNull(),
+  status: text("status").notNull().default("draft"), // draft | pending_approval | approved | rejected | superseded | completed
+  requiredApprovals: integer("required_approvals").notNull().default(1),
+  inputs: jsonb("inputs").notNull().default({}),
+  createdBy: uuid("created_by").references(() => users.id),
+  submittedBy: uuid("submitted_by").references(() => users.id),
+  submittedAt: timestamp("submitted_at", { withTimezone: true }),
+  approvedAt: timestamp("approved_at", { withTimezone: true }),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [uniqueIndex("response_plans_uq").on(t.tenantId, t.incidentId, t.version)]);
+
+export const responsePlanSteps = pgTable("response_plan_steps", {
+  id: id(),
+  tenantId: tenantId(),
+  planId: uuid("plan_id").notNull().references(() => responsePlans.id, { onDelete: "cascade" }),
+  seq: integer("seq").notNull(),
+  dedupKey: text("dedup_key").notNull(),
+  source: text("source").notNull(), // playbook | exposure | ai | analyst
+  playbookId: text("playbook_id"),
+  stepKey: text("step_key").notNull(),
+  title: text("title").notNull(),
+  why: text("why").notNull(),
+  targets: jsonb("targets").notNull().default([]),
+  risk: text("risk").notNull(),
+  rollback: text("rollback").notNull(),
+  ownerRole: text("owner_role").notNull(),
+  instructions: text("instructions").notNull(),
+  commands: jsonb("commands").notNull().default([]),
+  verify: jsonb("verify").notNull(),
+  evidenceEventIds: jsonb("evidence_event_ids").notNull().default([]),
+  status: text("status").notNull().default("proposed"), // proposed | accepted | rejected | done | verified | verification_failed
+  edited: boolean("edited").notNull().default(false),
+  dueMinutes: integer("due_minutes").notNull(),
+  dueAt: timestamp("due_at", { withTimezone: true }),
+  doneBy: uuid("done_by").references(() => users.id),
+  doneAt: timestamp("done_at", { withTimezone: true }),
+  doneNote: text("done_note"),
+  verifiedAt: timestamp("verified_at", { withTimezone: true }),
+  verification: jsonb("verification"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [uniqueIndex("response_plan_steps_uq").on(t.planId, t.seq), index("response_plan_steps_due_idx").on(t.tenantId, t.status, t.dueAt)]);
+
+export const responsePlanApprovals = pgTable("response_plan_approvals", {
+  id: id(),
+  tenantId: tenantId(),
+  planId: uuid("plan_id").notNull().references(() => responsePlans.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => users.id),
+  decision: text("decision").notNull(),
+  comment: text("comment"),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex("response_plan_approvals_uq").on(t.planId, t.userId)]);
+
 // ---------- detection ----------
 export const detectionRules = pgTable("detection_rules", {
   id: id(),

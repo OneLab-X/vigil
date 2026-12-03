@@ -57,6 +57,11 @@ describe("GCP snapshot + paths", () => {
     expect(takeover.next).toMatchObject({ hopIndex: 0, stage: "privilege_escalation", control: { title: "Block impersonation" } });
     expect(takeover.next!.control.action).toContain("roles/iam.serviceAccountTokenCreator");
   });
+  it("a crown-jewel bucket is a data target, never a secret", () => {
+    const paths = findAttackPaths(snap, [SVC]).filter((p) => p.target.key.endsWith("customer-exports"));
+    expect(paths.length).toBeGreaterThan(0);
+    expect(paths.every((p) => p.goal === "read_data" || p.goal === "write_data")).toBe(true);
+  });
   it("unknown start / depth limit", () => {
     expect(findAttackPaths(snap, ["nobody@example.com"])).toEqual([]);
     expect(findAttackPaths(snap, [SVC], { maxDepth: 1 }).every((p) => p.hops.length === 1)).toBe(true);

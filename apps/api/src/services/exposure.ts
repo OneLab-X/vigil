@@ -1,13 +1,14 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import {
   findAttackPaths, overlayCampaign, principalKeysForEntity, STAGE_LABEL,
-  type AttackPath, type Capability, type InventorySnapshot, type PathWithProgress,
+  type AttackPath, type Capability, type Control, type Hop, type InventorySnapshot, type PathWithProgress, type Stage,
 } from "@vigil/core";
 import { cloudConnections, findings, incidentEntities, entities, inventorySnapshots, withTenant, type Db, type Tx } from "@vigil/db";
 import { audit } from "../lib/audit.js";
 import { pgQueue } from "../lib/queue.js";
 import { sanitizeError } from "../lib/sanitize.js";
 import { connectorFor } from "./connectors.js";
+import { verifyAfterInventory } from "./response.js";
 
 const KEEP_SNAPSHOTS = 10;
 
@@ -33,6 +34,7 @@ export async function runInventory(db: Db, tenantId: string, connectionId: strin
     // prune: keep the newest KEEP_SNAPSHOTS per connection
     await tx.execute(sql`delete from inventory_snapshots where connection_id = ${connectionId} and id not in (
       select id from inventory_snapshots where connection_id = ${connectionId} order by collected_at desc limit ${KEEP_SNAPSHOTS})`);
+    if (snap) await verifyAfterInventory(tx, tenantId, conn.provider, row!.id);
     await audit(tx, { tenantId, actorType: "system", actorId: "inventory", action: snap ? "inventory.collected" : "inventory.failed", targetType: "cloud_connection", targetId: connectionId, details: { snapshot_id: row!.id, ...counts, error } });
   });
   return { status: snap ? "succeeded" : "failed" };
@@ -92,11 +94,11 @@ export async function incidentExposure(tx: Tx, incidentId: string) {
   const paths = snaps.flatMap((s) => overlayCampaign(findAttackPaths(s.snapshot, startKeys, { maxPaths: 25 }), achieved, s.provider).map((p) => view(p, s)));
   paths.sort((a, b) => Number(a.uncertain) - Number(b.uncertain) || b.score - a.score);
   // de-duplicated next steps with their controls, most severe first
-  const next = new Map<string, { stage: string; stageLabel: string; control: unknown; paths: number; certain: boolean }>();
+  const next = new Map<string, { stage: Stage; stageLabel: string; control: Control; hop: Hop; provider: string; paths: number; certain: boolean }>();
   for (const p of paths) if (p.next) {
     const k = `${p.next.control.action}`;
     const cur = next.get(k);
-    next.set(k, { stage: p.next.stage, stageLabel: STAGE_LABEL[p.next.stage], control: p.next.control, paths: (cur?.paths ?? 0) + 1, certain: (cur?.certain ?? false) || !p.uncertain });
+    next.set(k, { stage: p.next.stage, stageLabel: STAGE_LABEL[p.next.stage], control: p.next.control, hop: p.hops[p.next.hopIndex]!, provider: p.provider, paths: (cur?.paths ?? 0) + 1, certain: (cur?.certain ?? false) || !p.uncertain });
   }
   return {
     identities: principals, matchedIdentities: startKeys.filter((k) => snaps.some((s) => s.snapshot.assets.some((a) => a.key === k) || s.snapshot.grants.some((g) => g.principal === k))),

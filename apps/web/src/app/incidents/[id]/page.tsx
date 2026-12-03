@@ -9,6 +9,7 @@ import { useCan } from "@/components/shell";
 import { EventDrawer } from "@/components/event-drawer";
 import { CampaignGraph, CampaignHeader, CampaignTimeline, WhyLinked } from "@/components/campaign";
 import { IncidentAttackPaths } from "@/components/exposure";
+import { ResponsePanel } from "@/components/response";
 import { Button, Card, ErrorBox, Input, Json, Loading, Select, Severity, Status, Table, Tabs, Tag, Td, Textarea, Verdict } from "@/components/ui";
 
 const MASK_NAMES: Record<string, string> = { IP: "IPs", EMAIL: "emails", USER: "users", SVC: "service accounts", ROLE: "roles", ACCOUNT: "accounts", RESOURCE: "resources" };
@@ -20,7 +21,7 @@ export default function IncidentWorkspace() {
   const key = ["incident", id];
   const q = useApi<any>(key, `/incidents/${id}`, { refetchInterval: 8_000 });
   const [eventId, setEventId] = React.useState<string | null>(null);
-  const [tab, setTab] = React.useState<"timeline" | "graph" | "links" | "paths" | "evidence" | "events" | "trace" | "audit">("timeline");
+  const [tab, setTab] = React.useState<"timeline" | "graph" | "links" | "paths" | "response" | "evidence" | "events" | "trace" | "audit">("timeline");
   const ai = useApi<any>(["model-providers"], "/model-providers");
   const maskDefault: "on" | "off" = ai.data?.masking ?? "on";
   const investigate = useAct((v: { role: string; masking?: "on" | "off" }) => api(`/incidents/${id}/investigate`, { method: "POST", body: v }), [key]);
@@ -88,7 +89,7 @@ export default function IncidentWorkspace() {
 
           <Card pad={false}>
             <div className="overflow-x-auto px-2"><Tabs value={tab} onChange={setTab} tabs={[
-              { id: "timeline", label: "Timeline" }, { id: "graph", label: "Graph" }, { id: "links", label: `Why linked (${d.findings.length})` }, { id: "paths", label: "Attack paths" },
+              { id: "timeline", label: "Timeline" }, { id: "graph", label: "Graph" }, { id: "links", label: `Why linked (${d.findings.length})` }, { id: "paths", label: "Attack paths" }, { id: "response", label: "Response" },
               { id: "evidence", label: `Evidence (${d.evidence.length})` }, { id: "events", label: `Supporting events (${d.events.length})` },
               { id: "trace", label: `AI reasoning trace (${d.toolCalls.length})` }, { id: "audit", label: `Audit history (${d.audit.length})` },
             ]} /></div>
@@ -96,6 +97,7 @@ export default function IncidentWorkspace() {
             {tab === "graph" && <CampaignGraph incidentId={id} />}
             {tab === "links" && <WhyLinked incidentId={id} onChanged={() => q.refetch()} />}
             {tab === "paths" && <IncidentAttackPaths incidentId={id} />}
+            {tab === "response" && <ResponsePanel incidentId={id} evLink={evLink} />}
             {tab === "evidence" && (
               <Table head={["", "Claim", "Event", "Time", "Source IP", "Action", "Result"]} empty="No AI evidence yet. Run an investigation.">
                 {d.evidence.map((e: any) => (

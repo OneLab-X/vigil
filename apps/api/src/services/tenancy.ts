@@ -5,6 +5,7 @@ import { badRequest, conflict, notFound } from "../lib/errors.js";
 import { audit } from "../lib/audit.js";
 import { ensureAgentDefinitions } from "./investigation.js";
 import { seedRuleRows } from "./behavior.js";
+import { syncSeedPlaybooks } from "./response.js";
 import type { Role } from "../lib/rbac.js";
 
 export async function upsertUser(db: Db, email: string, displayName: string, password: string): Promise<string> {
@@ -18,6 +19,7 @@ export async function createTenant(db: Db, name: string, slug: string, ownerId: 
   const [{ id }] = (await db.execute(sql`select vigil_create_tenant(${name}, ${slug}, ${ownerId}::uuid) as id`)) as unknown as Array<{ id: string }>;
   await withTenant(db, { tenantId: id, userId: ownerId }, async (tx) => {
     await tx.insert(detectionRules).values(seedRuleRows(id)).onConflictDoNothing();
+    await syncSeedPlaybooks(tx, id);
     await ensureAgentDefinitions(tx, id);
     await audit(tx, { tenantId: id, actorType: "system", actorId: "provisioning", action: "tenant.created", targetType: "tenant", targetId: id, details: { name, slug } });
   });

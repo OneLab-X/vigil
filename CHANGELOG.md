@@ -60,6 +60,14 @@ Release notes for each GitHub release are taken from the matching section of thi
   admins, secret readers, indirect paths), incident **Attack paths** tab, endpoints `GET /exposure`,
   `GET /incidents/{id}/exposure`, `PATCH /cloud-connections/{id}/inventory`, `POST /cloud-connections/{id}/inventory/run`,
   and agent tool `get_exposure_paths` (prompt `2026-12-03.2`). Vigil never changes the cloud.
+- Campaign intelligence, phase 7 — human-controlled response. Versioned, tenant-editable response playbooks (seeded:
+  cut attack paths, contain compromised credentials, stop automated enumeration, reduce probing identities, remove
+  public exposure, restore logging). Response plans per incident are drafted deterministically from playbooks,
+  attack-path cut points and AI recommendations, with copy-ready `gcloud` / `aws` / `az` commands (validated and
+  shell-quoted; Vigil never runs them). Analysts edit and submit; admins/owners approve, with a two-person rule for
+  critical incidents. People mark steps done; Vigil verifies them from logs or a fresh configuration inventory and
+  completes the plan. New permissions `response:write` (analysts and up) and `response:approve` (admins, owners),
+  alerts `response.plan_awaiting_approval` and `response.step_overdue`, incident **Response** tab, migration `0015`.
 - Optional offline ASN enrichment: mount an ip2asn TSV dataset with `VIGIL_IPINTEL_FILE`; Vigil never looks IPs up
   online.
 - `vigil-admin backfill-entities [--since ISO] [--org SLUG]` and `vigil-admin compute-prevalence [--org SLUG]`.

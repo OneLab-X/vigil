@@ -23,7 +23,7 @@ import { sanitizeError } from "../lib/sanitize.js";
 import { secretStore } from "../lib/secrets.js";
 import { BLOCKED_HOSTS, isBlockedIp } from "./models.js";
 
-export const ALERT_EVENTS = ["incident.created", "incident.severity_raised", "incident.campaign_expanded", "incident.stage_advanced"] as const;
+export const ALERT_EVENTS = ["incident.created", "incident.severity_raised", "incident.campaign_expanded", "incident.stage_advanced", "response.plan_awaiting_approval", "response.step_overdue"] as const;
 export type AlertEvent = (typeof ALERT_EVENTS)[number];
 /** Max individual alerts per channel per window (VIGIL_ALERT_CAP, default 20). */
 export const alertCap = () => { const n = Number(process.env.VIGIL_ALERT_CAP); return Number.isInteger(n) && n > 0 ? n : 20; };
@@ -107,7 +107,8 @@ export function buildIncidentMessage(i: IncidentSummary, event: AlertEvent, opts
   let title = stripCrlf(i.title).slice(0, 300);
   if (opts.redact && ent) title = title.split(ent.value).join("[redacted]");
   const entity = ent ? `${ent.field}: ${opts.redact ? "[redacted]" : ent.value}` : "—";
-  const head = event === "incident.created" ? "New incident" : event === "incident.campaign_expanded" ? "Campaign gained a new actor" : event === "incident.stage_advanced" ? "Attack progressed to a new stage" : "Incident severity raised";
+  const head = event === "incident.created" ? "New incident" : event === "incident.campaign_expanded" ? "Campaign gained a new actor" : event === "incident.stage_advanced" ? "Attack progressed to a new stage"
+    : event === "response.plan_awaiting_approval" ? "Response plan awaiting approval" : event === "response.step_overdue" ? "Response step overdue" : "Incident severity raised";
   const prefix = opts.test ? "[TEST] " : "";
   const sev = i.severity.toUpperCase();
   const url = incidentUrl(i.id);

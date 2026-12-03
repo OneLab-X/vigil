@@ -14,3 +14,8 @@ Agents never hold database or cloud credentials; they reach data only through al
 identifiers by default, and every claim must cite events they actually retrieved. Output that cites events the agent
 never saw, or invents IPs, is **rejected** and shown as such. Every verdict waits for a human review in
 [[Incidents]].
+
+For campaigns the Investigation Analyst also reads the campaign graph, the reasons detections were linked, the actor
+timeline, the behaviour profile and the attack paths. Its result keeps **observed** facts, **hypotheses** and
+**unknowns** apart; results that state speculation as fact, cite correlation links from another incident, use an
+unlisted ATT&CK technique or attribute activity to a specific AI model, vendor or agent framework are rejected.

@@ -228,6 +228,15 @@ if (brute) {
 const tf = await a.post("/knowledge", { kind: "trusted_identity", key: "terraform@example-project.iam.gserviceaccount.com", title: "Terraform CI service account", body: "Managed by the platform team; creates deployer keys during rotations." });
 await rv.post(`/knowledge/${tf.knowledge.id}/decision`, { decision: "approved" });
 await a.post("/knowledge", { kind: "known_false_positive", key: "VGL-HTTP-404-RECON", title: "Uptime checker probes", body: "The uptime monitor requests random paths every few minutes; 404 bursts from 192.0.2.10 are expected." }).catch(() => null);
+// response plan for the campaign: drafted by the analyst, approved by an admin; people carry it out, Vigil verifies
+if (campaign) {
+  const plan = await a.post(`/incidents/${campaign.id}/response-plan`);
+  const rate = plan.steps?.find((x: any) => x.stepKey === "rate-limit");
+  if (rate) await a.patch(`/response-steps/${rate.id}`, { status: "accepted" });
+  await a.post(`/response-plans/${plan.plan.id}/submit`);
+  const ad = await new Session().login("admin@example.com");
+  await ad.post(`/response-plans/${plan.plan.id}/decision`, { decision: "approved", comment: "Approved — start with the path cut and key disabling." });
+}
 await o.post("/evaluations/detection-replay");
 
 // ---------- settings shown in the docs ----------

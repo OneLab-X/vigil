@@ -33,3 +33,4 @@ export * from "./behavior/index.js";
 export * from "./correlation/index.js";
 export * from "./campaign/index.js";
 export * from "./exposure/index.js";
+export * from "./response/index.js";

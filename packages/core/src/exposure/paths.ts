@@ -26,7 +26,8 @@ const GOALS: Partial<Record<InvAsset["kind"], Capability[]>> = {
 const GOAL_WEIGHT: Record<Capability, number> = { iam_admin: 10, secret_read: 8, read_data: 7, key_admin: 6, write_data: 5, logging_admin: 5, credential_create: 4, impersonate: 3, compute_exec: 3, network_admin: 2 };
 export function goalsFor(a: InvAsset): Capability[] {
   const g = [...(GOALS[a.kind] ?? [])];
-  if (a.attributes?.crown_jewel) for (const c of ["read_data", "secret_read", "write_data"] as Capability[]) if (!g.includes(c)) g.push(c);
+  // a crown-jewel tag makes an otherwise ordinary asset a data target; it does not turn a bucket into a secret
+  if (a.attributes?.crown_jewel && !g.length) g.push("read_data", "write_data");
   return g;
 }
 

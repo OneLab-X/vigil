@@ -10,6 +10,7 @@ import { handleNotify, handleNotifyChannel, handleNotifySummary } from "./servic
 import { computePrevalence } from "./services/entities.js";
 import { computeBaselines, syncSeedRules } from "./services/behavior.js";
 import { runInventory, scheduleInventory } from "./services/exposure.js";
+import { handleVerifyJob, scheduleResponseChecks, syncSeedPlaybooks } from "./services/response.js";
 import { audit } from "./lib/audit.js";
 
 export async function processJob(db: Db, job: { id: string; tenantId: string; type: string; payload: any }) {
@@ -33,6 +34,7 @@ export async function processJob(db: Db, job: { id: string; tenantId: string; ty
     case "entity_prevalence": return void (await withTenant(db, { tenantId: job.tenantId }, (tx) => computePrevalence(tx, job.tenantId)));
     case "behavior_baseline": return void (await withTenant(db, { tenantId: job.tenantId }, (tx) => computeBaselines(tx, job.tenantId)));
     case "inventory": return void (await runInventory(db, job.tenantId, job.payload.connectionId));
+    case "response_verify": return handleVerifyJob(db, job.tenantId, job.payload.stepId);
     default: throw new Error(`unknown job type ${job.type}`);
   }
 }
@@ -79,6 +81,8 @@ export async function syncAllSeedRules(db: Db) {
   for (const { id } of ids) {
     await withTenant(db, { tenantId: id }, async (tx) => {
       const added = await syncSeedRules(tx, id);
+      const pbs = await syncSeedPlaybooks(tx, id);
+      if (pbs.length) await audit(tx, { tenantId: id, actorType: "system", actorId: "content-sync", action: "playbooks.seed_added", targetType: "tenant", targetId: id, details: { playbook_ids: pbs } });
       if (added.length) await audit(tx, { tenantId: id, actorType: "system", actorId: "content-sync", action: "rules.seed_added", targetType: "tenant", targetId: id, details: { rule_ids: added } });
     });
   }
@@ -100,6 +104,7 @@ export function startWorker(db: Db, onTick?: () => void) {
           const n = await scheduleIncremental(db); if (n) console.log(JSON.stringify({ level: "info", msg: "scheduled incremental ingestion", sources: n }));
           await schedulePrevalence(db);
           await scheduleInventory(db);
+          await scheduleResponseChecks(db);
         }
         const n = await drainOnce(db, 20);
         if (!n) await new Promise((r) => setTimeout(r, 2000));
