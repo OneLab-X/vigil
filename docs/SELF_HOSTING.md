@@ -163,6 +163,8 @@ Configuration lives in `/opt/vigil/.env` (release install) or `deploy/.env` (sou
 | Evidence storage | `VIGIL_S3_REGION` | `us-east-1` | S3 region. |
 | Ingestion | `VIGIL_MAX_PAGES_PER_JOB` | `50` | Maximum API pages one ingestion job fetches before yielding (bounds job duration and API usage). |
 | Ingestion | `VIGIL_INGEST_LAG_MINUTES` | `5` | Incremental polls stop this many minutes before now so late-arriving cloud logs are not missed. |
+| Ingestion | `VIGIL_IPINTEL_FILE` | *(empty)* | Optional host path to an offline IP-to-ASN dataset (ip2asn TSV, e.g. the public-domain iptoasn.com ip2asn-combined.tsv). Mounted read-only; adds ASN/organization to source-IP entities. Empty = no ASN enrichment; Vigil never looks IPs up online. |
+| Correlation | `VIGIL_CORRELATION_MODE` | `legacy` | How findings are grouped into incidents. legacy = one shared key (source IP, principal or resource) within 24 hours. campaign = cross-entity campaign correlation (rotating IPs, shared client fingerprints, overlapping targets, timing) with scored, explainable links. Per-organization override: tenant settings correlation.mode. |
 | Incident alerts (Settings → Notifications) | `VIGIL_ALERT_CAP` | `20` | Maximum individual alerts per channel per 10 minutes; past it, alerts are held and one summary is sent. |
 | Incident alerts (Settings → Notifications) | `VIGIL_SLACK_WEBHOOK_HOSTS` | *(empty)* | Extra origins allowed for Slack-compatible incoming webhooks, comma-separated (e.g. https://chat.example.com). https://hooks.slack.com is always allowed. Every origin added here can receive alert content. |
 | Cloud identity (read-only) | `VIGIL_GCP_CREDENTIALS_FILE` | *(empty)* | Google Cloud. Leave empty on Compute Engine/GKE: the GCP connector (auth mode ADC) uses the VM's attached service account (roles/logging.viewer, + roles/logging.privateLogViewer for Data Access logs) — no key file. Elsewhere: host path to a Workload Identity Federation credential config (keyless). Avoid service-account keys. |
@@ -360,6 +362,24 @@ if the groups are not visible, the test reminds you to verify the user is read-o
 Ingestion queries `SELECT * FROM Log WHERE … SINCE <ms> UNTIL <ms> LIMIT MAX` over contiguous windows: a window
 that returns the 5,000-row cap (or times out) is halved and re-queried, so nothing is silently truncated; overlap
 from the scheduler is removed by `messageId` / content-hash dedupe.
+
+### Exposure inventory (optional)
+
+For **Exposure** and the incident **Attack paths** tab, turn on **Inventory** on a GCP, AWS or Azure connection
+(Connections → Inventory → Turn on). Vigil then reads, once a day, which identities hold which permissions and which
+resources exist — nothing else, and never writes. Grant these read-only roles first:
+
+| Cloud | Grant to Vigil's reader | APIs read |
+|---|---|---|
+| Google Cloud | `roles/cloudasset.viewer` and `roles/iam.securityReviewer` on the project | Cloud Asset Inventory `searchAllResources`, `searchAllIamPolicies`; IAM `roles.get` for custom roles |
+| AWS | AWS-managed `SecurityAudit` policy on the Vigil read role | IAM `GetAccountAuthorizationDetails` |
+| Azure | `Reader` on the subscription | Azure Resource Graph (`resources`, `authorizationresources`) |
+
+Paths are computed from configuration and labelled "reachable per configuration as of <time>". Anything Vigil cannot
+evaluate — IAM conditions, deny statements, AWS SCPs / permission boundaries / resource policies, GCP organization
+policies, Azure deny assignments and Key Vault access policies — marks a path **uncertain**. Tag a resource
+`crown-jewel=true` (GCP label, AWS tag or Azure tag) to treat it as a sensitive target. Azure role assignments use Entra
+object ids, so they match incident identities only when those are object ids.
 
 ## 9. Operations
 

@@ -7,6 +7,70 @@ Release notes for each GitHub release are taken from the matching section of thi
 ## [Unreleased]
 
 ### Added
+- Campaign intelligence, phase 1 — entity foundation. Every ingested event now yields typed entities (`ip`,
+  `netblock`, `asn`, `principal`, `access_key`, `user_agent_fp`, `path_template`, `resource`, `account`) stored in the
+  new `entities` / `event_entities` tables (migration `0010`, row-level security, retention-aware). URL paths are
+  templated (`/api/users/{int}`), user agents fingerprinted and classed (an `ai_agent_declared` class only when the
+  client names itself as an AI agent), and AWS access keys / GCP service-account keys are linked by hashed reference
+  only. Entity prevalence (share of actors seen with an entity over 7 days) is recomputed every 6 hours so shared NAT,
+  CDN and common user agents can be discounted by the upcoming campaign correlator.
+- Campaign intelligence, phase 2 — behavioural detection. New rule kind `behavior` evaluates an actor's events in
+  epoch-aligned windows (≤ 24 h) against deterministic features: tempo and timing regularity, path breadth,
+  sequential-id enumeration, 404/403 ratios, adaptive retries after denial, cloud API breadth, permission probing,
+  credential discovery, IAM privilege exploration, never-seen endpoints and parallel actors. Conditions can be static
+  thresholds or robust z-scores against per-tenant baselines (median/MAD over 14 days, recomputed every 6 hours,
+  static fallback while learning). Rules can also read derived fields (`derived.pathTemplate`, `derived.uaFp`,
+  `derived.uaClass`, `derived.netblock`, `derived.credential`). Seven `VGL-BHV-*` rules ship **disabled** until tuned;
+  existing organizations receive new seed rules automatically (new rule ids only — edits are never overwritten).
+  Migration `0011`.
+- Campaign intelligence, phase 3 — cross-entity campaign correlation (`VIGIL_CORRELATION_MODE=campaign`, default
+  `legacy`; per-organization override in tenant settings). Findings are scored against open incidents that share an
+  entity: a shared identity, access key, uncommon IP or rare resource links on its own; shared client fingerprint,
+  network block, ASN, overlapping targets and timing only link when they add up and come from at least two kinds of
+  evidence. Entities used by many actors (shared NAT, CDN, common browsers) and approved `shared_infrastructure`
+  knowledge never link. A finding that ties existing campaigns together merges them only above a higher bridge
+  threshold. Every link stores its scored reasons (`GET /incidents/{id}/links`); analysts can merge
+  (`POST /incidents/{id}/merge`), split (`POST /incidents/{id}/split`) and reject links
+  (`POST /incident-links/{id}/reject`, optionally marking the linking entity as shared infrastructure). Dry-run
+  comparison before switching modes: `POST /correlation/replay`. New alert event `incident.campaign_expanded`.
+  Related-incident lookup for agents now matches any involved entity. Migration `0012`.
+- Campaign intelligence, phase 4 — campaign reconstruction. Incidents carry a kill-chain **stage** (furthest stage
+  reached with a successful event) and **attempted stage**; reaching credential access/discovery raises severity to at
+  least high, lateral movement or later to critical, with a new `incident.stage_advanced` alert. New read endpoints
+  `GET /incidents/{id}/campaign` (deterministic summary), `/graph` and `/timeline`. The incident workspace gains a
+  campaign overview with a stage bar, an actor swim-lane timeline, an entity graph with a list view, and a "Why
+  linked" panel with reject / split / merge. The incident list shows kind, stage and actor count and filters by kind.
+  Campaign incidents need several actors of one kind (≥ 2 IPs, identities or keys). The demo organization uses
+  campaign correlation and includes a distributed reconnaissance campaign. Migration `0013`.
+- Campaign intelligence, phase 5 — evidence-grounded campaign investigation. New allowlisted, masked broker tools
+  `get_campaign_graph`, `get_entity_links`, `get_campaign_timeline` and `get_behavior_profile` (triage gets the graph
+  and behaviour profile). Investigation contract v2 adds observations, hypotheses (confidence, support, would
+  confirm / refute), unknowns, evidence-backed ATT&CK techniques, objective, coordination and a behaviour-only
+  automation assessment; v1 results remain accepted. Grounding now also rejects unretrieved events in any section,
+  foreign correlation links, speculation stated as fact, unknown technique ids and naming a model, vendor or agent
+  framework. Prompt version `2026-12-03.1`; existing agent definitions are upgraded automatically (model, budgets and
+  tool choices kept, campaign tools added). The verdict panel shows Observed / Hypothesised / Unknown side by side.
+- Campaign intelligence, phase 6 — exposure and attack paths. Opt-in, read-only configuration inventory per cloud
+  connection (GCP Cloud Asset Inventory, AWS IAM GetAccountAuthorizationDetails, Azure Resource Graph), collected daily
+  and on demand into immutable snapshots (migration `0014`). Permissions are reduced to capability classes (secret
+  read, data read/write, IAM admin, impersonation, credential creation, code execution, logging/network admin, key
+  use); anything Vigil cannot evaluate marks a path uncertain. A bounded path engine shows what a campaign's identities
+  could reach (e.g. impersonate a deployer, then administer the project), which hops the incident already exercised,
+  the next plausible stage and the preventive control that cuts it. New **Exposure** page (public exposure, account
+  admins, secret readers, indirect paths), incident **Attack paths** tab, endpoints `GET /exposure`,
+  `GET /incidents/{id}/exposure`, `PATCH /cloud-connections/{id}/inventory`, `POST /cloud-connections/{id}/inventory/run`,
+  and agent tool `get_exposure_paths` (prompt `2026-12-03.2`). Vigil never changes the cloud.
+- Campaign intelligence, phase 7 — human-controlled response. Versioned, tenant-editable response playbooks (seeded:
+  cut attack paths, contain compromised credentials, stop automated enumeration, reduce probing identities, remove
+  public exposure, restore logging). Response plans per incident are drafted deterministically from playbooks,
+  attack-path cut points and AI recommendations, with copy-ready `gcloud` / `aws` / `az` commands (validated and
+  shell-quoted; Vigil never runs them). Analysts edit and submit; admins/owners approve, with a two-person rule for
+  critical incidents. People mark steps done; Vigil verifies them from logs or a fresh configuration inventory and
+  completes the plan. New permissions `response:write` (analysts and up) and `response:approve` (admins, owners),
+  alerts `response.plan_awaiting_approval` and `response.step_overdue`, incident **Response** tab, migration `0015`.
+- Optional offline ASN enrichment: mount an ip2asn TSV dataset with `VIGIL_IPINTEL_FILE`; Vigil never looks IPs up
+  online.
+- `vigil-admin backfill-entities [--since ISO] [--org SLUG]` and `vigil-admin compute-prevalence [--org SLUG]`.
 - Member management: owners can add people, change roles and remove members under Settings → Members
   (`POST/PATCH/DELETE /api/v1/members`). New accounts get a one-time password shown once; existing accounts are
   linked without changing their password. Last-owner and self-demotion guards; all changes are audited.

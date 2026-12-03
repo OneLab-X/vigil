@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { InvestigationContractSchema, Masker, TriageOutputSchema, validateGrounding, type GroundingEvent } from "@vigil/core";
 import {
-  agentDefinitions, cloudAccounts, approvalRequests, incidentNotes, incidents, investigationEvidence, investigationRuns, investigationToolCalls,
+  agentDefinitions, cloudAccounts, approvalRequests, incidentNotes, incidentLinks, incidents, investigationEvidence, investigationRuns, investigationToolCalls,
   investigationVerdicts, modelUsage, recommendations, securityEvents, withTenant, type Db, type Tx,
 } from "@vigil/db";
 import { env } from "../env.js";
@@ -14,17 +14,30 @@ import { pgQueue } from "../lib/queue.js";
 import { ROLE_TOOLS, type RunToken } from "./broker.js";
 import { getMaskingDefault, resolveRunModel, type MaskingMode } from "./models.js";
 
-export const PROMPT_VERSION = "2026-11-12.1";
+export const PROMPT_VERSION = "2026-12-03.2";
+/** Tools introduced with this prompt version; added to tenants' existing definitions on upgrade. */
+export const NEW_TOOLS = ["get_campaign_graph", "get_entity_links", "get_behavior_profile", "get_campaign_timeline", "get_exposure_paths"];
 export type AgentRole = "detection_analyst" | "investigation_analyst";
 
 const DEFAULT_MODEL = { provider: process.env.VIGIL_DEFAULT_MODEL_PROVIDER ?? "gemini", name: process.env.VIGIL_DEFAULT_MODEL ?? "gemini-4-argon" };
 
+/**
+ * Ensure each role has a definition on the current PROMPT_VERSION. When a tenant's latest definition is older, a new
+ * version is added that keeps the tenant's model, budgets, enabled flag and tool choices, plus the tools introduced
+ * with this prompt (NEW_TOOLS) that the role may use.
+ */
 export async function ensureAgentDefinitions(tx: Tx, tenantId: string) {
   for (const role of ["detection_analyst", "investigation_analyst"] as const) {
+    const [latest] = await tx.select().from(agentDefinitions).where(eq(agentDefinitions.role, role)).orderBy(desc(agentDefinitions.version)).limit(1);
+    if (latest?.promptVersion === PROMPT_VERSION) continue;
+    const roleTools = ROLE_TOOLS[role]!;
+    const tools = latest ? roleTools.filter((t) => (latest.allowedTools as string[]).includes(t) || NEW_TOOLS.includes(t)) : roleTools;
     await tx.insert(agentDefinitions).values({
-      tenantId, role, version: 1, promptVersion: PROMPT_VERSION, modelProvider: DEFAULT_MODEL.provider, modelName: DEFAULT_MODEL.name,
-      allowedTools: ROLE_TOOLS[role]!, maxSteps: role === "detection_analyst" ? 6 : 14, timeoutSeconds: role === "detection_analyst" ? 90 : 240,
-      tokenBudget: role === "detection_analyst" ? 60_000 : 250_000, costBudgetUsd: role === "detection_analyst" ? "0.50" : "3.00",
+      tenantId, role, version: (latest?.version ?? 0) + 1, promptVersion: PROMPT_VERSION, allowedTools: tools,
+      modelProvider: latest?.modelProvider ?? DEFAULT_MODEL.provider, modelName: latest?.modelName ?? DEFAULT_MODEL.name, modelProviderId: latest?.modelProviderId ?? null,
+      maxSteps: latest?.maxSteps ?? (role === "detection_analyst" ? 6 : 16), timeoutSeconds: latest?.timeoutSeconds ?? (role === "detection_analyst" ? 90 : 300),
+      tokenBudget: latest?.tokenBudget ?? (role === "detection_analyst" ? 60_000 : 300_000), costBudgetUsd: latest?.costBudgetUsd ?? (role === "detection_analyst" ? "0.50" : "3.00"),
+      ...(latest ? { enabled: latest.enabled } : {}),
     }).onConflictDoNothing();
   }
 }
@@ -156,9 +169,10 @@ export async function submitRunResult(db: Db, bearer: string | undefined, runId:
     const seen = new Map<string, GroundingEvent>();
     if (seenIds.size) {
       const rows = await tx.select().from(securityEvents).where(inArray(securityEvents.id, [...seenIds]));
-      for (const r of rows) seen.set(r.id, { id: r.id, eventTimestamp: r.eventTimestamp.toISOString(), sourceIp: r.sourceIp, destinationIp: r.destinationIp, principal: r.principal, resourceId: r.resourceId, action: r.action, status: r.status, httpStatus: r.httpStatus, urlPath: r.urlPath });
+      for (const r of rows) seen.set(r.id, { id: r.id, eventTimestamp: r.eventTimestamp.toISOString(), sourceIp: r.sourceIp, destinationIp: r.destinationIp, principal: r.principal, resourceId: r.resourceId, action: r.action, status: r.status, httpStatus: r.httpStatus, urlPath: r.urlPath, userAgent: r.userAgent });
     }
-    issues.push(...validateGrounding(c, seen));
+    const linkIds = new Set((await tx.select({ id: incidentLinks.id }).from(incidentLinks).where(and(eq(incidentLinks.incidentId, run.incidentId), isNull(incidentLinks.rejectedAt)))).map((r) => r.id));
+    issues.push(...validateGrounding(c, seen, { linkIds }));
     if (issues.length) { await finish("rejected", { output: c, validationErrors: issues }); return null; }
 
     await finish("succeeded", { output: c });

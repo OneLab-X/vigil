@@ -1,10 +1,11 @@
 import { and, eq, sql } from "drizzle-orm";
-import { SEED_RULES } from "@vigil/core";
 import { detectionRules, memberships, sessions, users, withTenant, type Db, type Tx } from "@vigil/db";
 import { hashPassword, randomToken } from "../lib/crypto.js";
 import { badRequest, conflict, notFound } from "../lib/errors.js";
 import { audit } from "../lib/audit.js";
 import { ensureAgentDefinitions } from "./investigation.js";
+import { seedRuleRows } from "./behavior.js";
+import { syncSeedPlaybooks } from "./response.js";
 import type { Role } from "../lib/rbac.js";
 
 export async function upsertUser(db: Db, email: string, displayName: string, password: string): Promise<string> {
@@ -17,11 +18,8 @@ export async function upsertUser(db: Db, email: string, displayName: string, pas
 export async function createTenant(db: Db, name: string, slug: string, ownerId: string): Promise<string> {
   const [{ id }] = (await db.execute(sql`select vigil_create_tenant(${name}, ${slug}, ${ownerId}::uuid) as id`)) as unknown as Array<{ id: string }>;
   await withTenant(db, { tenantId: id, userId: ownerId }, async (tx) => {
-    await tx.insert(detectionRules).values(SEED_RULES.map((r) => ({
-      tenantId: id, ruleId: r.ruleId, name: r.name, description: r.description, provider: r.provider, eventSources: r.eventSources,
-      detectionQuery: r.detectionQuery, conditions: { ...r.conditions, confidence: r.confidence }, severity: r.severity, mitre: r.mitre,
-      enabled: r.enabled, version: 1, owner: "vigil-content", approvalStatus: "approved" as const,
-    }))).onConflictDoNothing();
+    await tx.insert(detectionRules).values(seedRuleRows(id)).onConflictDoNothing();
+    await syncSeedPlaybooks(tx, id);
     await ensureAgentDefinitions(tx, id);
     await audit(tx, { tenantId: id, actorType: "system", actorId: "provisioning", action: "tenant.created", targetType: "tenant", targetId: id, details: { name, slug } });
   });

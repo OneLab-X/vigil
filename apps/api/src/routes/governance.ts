@@ -78,7 +78,7 @@ route(governanceRoutes, "get", "/knowledge", { summary: "Security knowledge base
 
 route(governanceRoutes, "post", "/knowledge", {
   summary: "Propose a knowledge entry", tags: ["knowledge"],
-  body: z.object({ kind: z.enum(["trusted_identity", "trusted_ip", "false_positive", "policy", "lesson"]), key: z.string().min(1).max(512), title: z.string().min(3).max(300), body: z.string().min(3).max(10_000), expiresAt: z.string().datetime({ offset: true }).optional() }),
+  body: z.object({ kind: z.enum(["trusted_identity", "trusted_ip", "false_positive", "policy", "lesson", "shared_infrastructure"]), key: z.string().min(1).max(512), title: z.string().min(3).max(300), body: z.string().min(3).max(10_000), expiresAt: z.string().datetime({ offset: true }).optional() }),
 }, async (c, { body }) =>
   tenantTx(c, "knowledge:propose", async (tx, a) => {
     const [k] = await tx.insert(securityKnowledge).values({ tenantId: a.tenantId, ...body, expiresAt: body.expiresAt ? new Date(body.expiresAt) : null, owner: a.user.email, status: "pending", proposedByUserId: a.user.id }).returning();

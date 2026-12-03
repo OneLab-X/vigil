@@ -8,6 +8,7 @@
 - [[Overview Dashboard]]
 - [[Incidents]]
 - [[Event Explorer]]
+- [[Exposure]]
 - [[Connections]]
 - [[Detection Rules]]
 - [[AI Investigations]]

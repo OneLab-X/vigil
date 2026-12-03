@@ -80,6 +80,9 @@ const STATUS: Record<string, string> = {
   ok: "text-emerald-600 dark:text-emerald-400", down: "text-red-600 dark:text-red-400", stale: "text-amber-600 dark:text-amber-400",
   unknown: "text-slate-500", lagging: "text-amber-600 dark:text-amber-400", failing: "text-red-600 dark:text-red-400",
   never_run: "text-slate-500", disabled: "text-slate-500",
+  draft: "text-sky-600 dark:text-sky-400", pending_approval: "text-amber-600 dark:text-amber-400", superseded: "text-slate-500",
+  completed: "text-emerald-600 dark:text-emerald-400", accepted: "text-violet-600 dark:text-violet-400", done: "text-sky-600 dark:text-sky-400",
+  verified: "text-emerald-600 dark:text-emerald-400", verification_failed: "text-red-600 dark:text-red-400",
 };
 export function Status({ value }: { value?: string | null }) {
   if (!value) return <span className="text-muted">—</span>;

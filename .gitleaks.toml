@@ -9,6 +9,7 @@ useDefault = true
 description = "Intentional fake credentials in tests and public Azure built-in role ids"
 regexes = [
   '''AKIAABCDEFGHIJKLMNOP''',                                    # fake AWS access key id (redaction tests)
+  '''ASIAABCDEFGHIJKLMNOP''',                                    # fake AWS session key id (entity extraction tests)
   '''dd0123456789abcdef0123456789abcd''',                        # fake Datadog key
   '''eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiIxMjM0NTY3ODkwIn0\.[A-Za-z0-9_-]+''',  # unsigned test JWT (redaction tests)
 ]

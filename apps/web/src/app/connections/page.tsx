@@ -193,6 +193,9 @@ function ConnectionCard({ c }: { c: any }) {
   const disconnect = useAct(() => api(`/cloud-connections/${c.id}`, { method: "DELETE" }), [["connections"]]);
   const tr = test.data ?? c.lastTestResult;
   const cfg = c.config;
+  const inv = useAct((enabled: boolean) => api(`/cloud-connections/${c.id}/inventory`, { method: "PATCH", body: { enabled } }), [["connections"], ["exposure"]]);
+  const invRun = useAct(() => api(`/cloud-connections/${c.id}/inventory/run`, { method: "POST" }), [["exposure"]]);
+  const supportsInventory = ["gcp", "aws", "azure"].includes(c.provider);
   return (
     <Card title={<span className="flex items-center gap-2"><Tag className="uppercase">{c.provider}</Tag>{c.displayName}<span className="mono text-xs font-normal text-muted">{c.accountRef ?? cfg.projectId ?? cfg.accountId}</span></span>}
       actions={<><Status value={c.status} />{can("connections:write") && c.status !== "disconnected" && <>
@@ -202,6 +205,18 @@ function ConnectionCard({ c }: { c: any }) {
       </>}</>}>
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="text-[13px]">
+          {supportsInventory && (
+            <div className="mb-2 flex flex-wrap items-center gap-2 rounded-md border border-border p-2 text-xs">
+              <span className="font-medium">Inventory</span>
+              <span className="text-muted">read-only identities, permissions and resources for attack-path analysis</span>
+              {c.inventoryEnabled ? <Tag className="text-emerald-600">on</Tag> : <Tag>off</Tag>}
+              {can("connections:write") && <>
+                <button className="text-accent underline" onClick={() => { if (c.inventoryEnabled || confirm("Turn on read-only inventory? Vigil will read IAM policies, role assignments and resource metadata daily. Grant the extra read-only roles shown in the docs first.")) inv.mutate(!c.inventoryEnabled); }}>{c.inventoryEnabled ? "Turn off" : "Turn on"}</button>
+                {c.inventoryEnabled && <button className="text-accent underline" onClick={() => invRun.mutate(undefined as any)}>{invRun.isSuccess ? "Queued" : "Run now"}</button>}
+              </>}
+              <ErrorBox error={inv.error ?? invRun.error} />
+            </div>
+          )}
           <div className="text-xs text-muted">{c.connectorName ?? c.provider} · auth: <span className="mono">{c.authMode ?? cfg.authMode ?? "sts:assume-role"}</span> · last tested {ago(c.lastTestedAt)} · last successful ingest {ago(c.lastSuccessfulIngestAt)}</div>
           {tr && (
             <div className="mt-2 space-y-1.5">

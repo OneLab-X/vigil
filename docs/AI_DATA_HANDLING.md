@@ -12,6 +12,7 @@ For each investigation run the agent service sends, over the run's lifetime:
 | System prompt | Vigil's fixed role instructions and the untrusted-data policy |
 | Task | case id and the question (e.g. "Investigate CASE-0042…") |
 | Tool results | results of the broker tools the agent calls: normalized security events, related incidents, approved knowledge entries, identity/resource activity, wrapped as `<untrusted_log_data>` |
+| Campaign context | for incidents with correlated activity: the deterministic campaign summary and entity graph (IPs, identities, client fingerprints, netblocks, ASN organizations, endpoints, resources and how common each is), correlation links with their scored reasons and three sample events each, the actor timeline (up to 300 sampled events) and behavioural feature values with tenant baselines (`get_campaign_graph`, `get_entity_links`, `get_campaign_timeline`, `get_behavior_profile`). Masked exactly like events |
 
 Tool results include **IP addresses, URLs and paths, user agents, principals (emails, service accounts, ARNs),
 resource names and timestamps** from your logs — with masking on (default), IPs, emails, identities, account ids and
@@ -103,3 +104,8 @@ external.
   resolution) when the agent service connects. Private/LAN addresses are allowed for customer-hosted models.
 - Log content is treated as untrusted data; verdicts must cite evidence the run actually retrieved, and every
   verdict and recommendation requires human approval.
+- Investigation results (contract v2) separate observations (facts, each citing retrieved events), hypotheses
+  (confidence, supporting events or correlation links, and what would confirm or refute them) and unknowns. The
+  control plane rejects a result that cites events the run never retrieved or correlation links of another incident,
+  states speculation as an observation, cites an ATT&CK id outside Vigil's bundled list, or attributes activity to a
+  specific AI model, vendor or agent framework (unless that exact name appears in a retrieved event's user agent).

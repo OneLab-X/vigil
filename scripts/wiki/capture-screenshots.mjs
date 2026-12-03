@@ -10,8 +10,8 @@ fs.mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ executablePath: process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", headless: true });
 const HIDE = "nextjs-portal, [data-nextjs-toast], [data-next-badge-root] { display: none !important; }";
 
-async function context(scheme = "light") {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: scheme });
+async function context(scheme = "light", width = 1440) {
+  const ctx = await browser.newContext({ viewport: { width, height: 900 }, deviceScaleFactor: 2, colorScheme: scheme });
   await ctx.addInitScript((css) => { addEventListener("DOMContentLoaded", () => { const s = document.createElement("style"); s.textContent = css; document.head.append(s); }); }, HIDE);
   return ctx;
 }
@@ -29,6 +29,19 @@ async function login(ctx, email) {
   return page;
 }
 const clickText = async (page, text) => { await page.getByText(text, { exact: false }).first().click(); await settle(page); };
+const clickTab = async (page, name) => { await page.getByRole("tab", { name: new RegExp(`^${name}`) }).first().click(); await settle(page); };
+/** Screenshot one element (a card / panel) instead of the whole page; long panels are cut at maxHeight CSS px. */
+async function shotOf(page, locator, name, { maxHeight = 1400 } = {}) {
+  await settle(page);
+  const el = page.locator(locator).first();
+  // full-page clips are taken from the top of the page, so sticky bars stay at the top instead of over the panel
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.waitForTimeout(300);
+  const r = await el.evaluate((n) => { const b = n.getBoundingClientRect(); return { x: b.left + scrollX, y: b.top + scrollY, width: b.width, height: b.height }; });
+  await page.screenshot({ path: `${out}/${name}.png`, fullPage: true, clip: { ...r, height: Math.min(r.height, maxHeight) } });
+  console.log("saved", name);
+}
+const TAB_PANEL = "section:has([role=tablist])";
 
 // ---- logged out ----
 { const ctx = await context(); const p = await ctx.newPage(); await p.goto(`${base}/login`); await shot(p, "01-login", { full: false }); await ctx.close(); }
@@ -41,11 +54,25 @@ const go = async (path, name, opts) => { await page.goto(`${base}${path}`); awai
 await go("/", "02-overview");
 await go("/incidents", "03-incidents");
 const incidents = await page.evaluate(async () => (await (await fetch("/api/v1/incidents?limit=100")).json()).items);
-const brute = incidents.find((i) => i.correlationKey.startsWith("sourceIp:198.51.100.77"));
+const brute = incidents.find((i) => i.primaryEntity?.value === "198.51.100.77" || i.correlationKey.startsWith("sourceIp:198.51.100.77"));
+const campaign = incidents.find((i) => i.kind === "campaign");
 await go(`/incidents/${brute.id}`, "04-incident-detail");
 for (const [label, name] of [["Supporting events", "05-incident-events"], ["AI reasoning trace", "06-incident-ai-trace"], ["Audit history", "07-incident-audit"]]) {
   await clickText(page, label); await shot(page, name);
 }
+if (campaign) {
+  // campaign workspace on a wide viewport: overview card, v2 investigation result, then each lower tab
+  const wctx = await context("light", 1920);
+  const wpage = await login(wctx, "owner@example.com");
+  await wpage.goto(`${base}/incidents/${campaign.id}`); await settle(wpage);
+  await shotOf(wpage, "section:has-text('Campaign overview')", "30-campaign-overview");
+  await shotOf(wpage, "section:has-text('AI investigation result')", "35-campaign-verdict-v2", { maxHeight: 1500 });
+  for (const [tab, name] of [["Timeline", "31-campaign-timeline"], ["Graph", "32-campaign-graph"], ["Why linked", "33-campaign-why-linked"], ["Attack paths", "34-campaign-attack-paths"], ["Response", "36-campaign-response"]]) {
+    await clickTab(wpage, tab); await shotOf(wpage, TAB_PANEL, name, { maxHeight: 1100 });
+  }
+  await wctx.close();
+}
+await page.goto(`${base}/exposure`); await shotOf(page, "body", "37-exposure", { maxHeight: 1800 });
 await go("/events", "08-event-explorer");
 await page.locator("tbody tr.cursor-pointer").first().click(); await shot(page, "09-event-drawer", { full: false });
 await go("/connections", "10-connections");
@@ -76,6 +103,14 @@ for (const [path, name] of [["/", "27-dark-overview"], [`/incidents/${brute.id}`
   await dpage.goto(`${base}${path}`); await dpage.evaluate(() => document.documentElement.classList.add("dark")); await shot(dpage, name, { full: false });
 }
 await dctx.close();
+if (campaign) {
+  const wd = await context("dark", 1920);
+  const wdp = await login(wd, "owner@example.com");
+  await wdp.evaluate(() => { localStorage.setItem("vigil-theme", "dark"); });
+  await wdp.goto(`${base}/incidents/${campaign.id}`); await wdp.evaluate(() => document.documentElement.classList.add("dark"));
+  await clickTab(wdp, "Graph"); await shotOf(wdp, TAB_PANEL, "38-dark-campaign-graph");
+  await wd.close();
+}
 
 // ---- viewer: what a read-only user sees ----
 const vctx = await context();

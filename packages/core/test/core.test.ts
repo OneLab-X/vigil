@@ -62,7 +62,7 @@ describe("AWS normalization", () => {
 describe("detection engine", () => {
   it("seed rules validate against schema", () => {
     for (const r of SEED_RULES) expect(() => RuleDefinitionSchema.parse(r)).not.toThrow();
-    expect(SEED_RULES.filter((r) => r.provider === "any")).toHaveLength(10);
+    expect(SEED_RULES.filter((r) => r.provider === "any")).toHaveLength(17);
   });
 
   for (const s of buildScenarios()) {

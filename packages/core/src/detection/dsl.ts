@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { connectorIds, isConnectorId } from "../connectors/registry.js";
 import "../connectors/builtin.js";
+import { DERIVED_FIELDS } from "../behavior/derived.js";
+import { FEATURE_NAMES } from "../behavior/features.js";
 
 /** Fields a rule may reference. Anything else must go through `normalized.<path>`. */
 export const EVENT_FIELDS = [
@@ -10,8 +12,9 @@ export const EVENT_FIELDS = [
 ] as const;
 
 const fieldRef = z.string().refine(
-  (f) => (EVENT_FIELDS as readonly string[]).includes(f) || /^normalized(\.[A-Za-z0-9_]+){1,6}$/.test(f),
-  { message: "unknown field; use an event field or normalized.<path>" },
+  (f) => (EVENT_FIELDS as readonly string[]).includes(f) || /^normalized(\.[A-Za-z0-9_]+){1,6}$/.test(f)
+    || (f.startsWith("derived.") && (DERIVED_FIELDS as readonly string[]).includes(f.slice(8))),
+  { message: `unknown field; use an event field, normalized.<path> or derived.<${DERIVED_FIELDS.join("|")}>` },
 );
 
 const Leaf = z.object({
@@ -38,6 +41,39 @@ export const ConditionSchema: z.ZodType<Condition> = z.lazy(() =>
 const groupBy = z.array(fieldRef).min(1).max(4);
 const windowMinutes = z.number().int().min(1).max(7 * 24 * 60);
 
+/**
+ * Behavioural feature condition. `gte|lte|gt|lt` compare the observed feature value with `value`. `z_gte` compares
+ * the robust z-score against the tenant baseline with `value`; while the baseline is cold, `fallback` (a static
+ * threshold on the raw value, compared with ≥) is used, and without a fallback the condition does not match.
+ * `required` conditions must match regardless of `minMatched`.
+ */
+export const FeatureConditionSchema = z.object({
+  name: z.enum(FEATURE_NAMES),
+  op: z.enum(["gte", "lte", "gt", "lt", "z_gte"]),
+  value: z.number(),
+  fallback: z.number().optional(),
+  required: z.boolean().default(false),
+});
+export type FeatureCondition = z.infer<typeof FeatureConditionSchema>;
+
+/**
+ * Behaviour over an actor's events in epoch-aligned tumbling windows (max 24 h). The actor is any field, including
+ * derived ones (e.g. `derived.uaFp`, `derived.credential`). Fires when ≥ `minMatched` feature conditions (default:
+ * all) match, every `required` one included, and the actor has ≥ `minEvents` events in the window.
+ */
+export const BehaviorQuerySchema = z.object({
+  kind: z.literal("behavior"),
+  actor: fieldRef,
+  where: ConditionSchema.optional(),
+  windowMinutes: z.number().int().min(1).max(24 * 60),
+  minEvents: z.number().int().min(2).max(100_000).default(10),
+  features: z.array(FeatureConditionSchema).min(1).max(10),
+  minMatched: z.number().int().min(1).max(10).optional(),
+}).superRefine((q, ctx) => {
+  if (q.minMatched !== undefined && q.minMatched > q.features.length) ctx.addIssue({ code: "custom", message: "minMatched exceeds number of features" });
+});
+export type BehaviorQuery = z.infer<typeof BehaviorQuerySchema>;
+
 export const DetectionQuerySchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("match"), where: ConditionSchema, groupBy: groupBy.optional(), windowMinutes: windowMinutes.default(60) }),
   z.object({ kind: z.literal("threshold"), where: ConditionSchema, groupBy, windowMinutes, minCount: z.number().int().min(1) }),
@@ -50,6 +86,7 @@ export const DetectionQuerySchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("sequence"), steps: z.array(ConditionSchema).min(2).max(5), groupBy, windowMinutes,
   }),
+  BehaviorQuerySchema,
 ]);
 export type DetectionQuery = z.infer<typeof DetectionQuerySchema>;
 

@@ -1,4 +1,5 @@
 import type { CanonicalEvent, ConnectorId } from "../types.js";
+import type { InventorySnapshot } from "../exposure/types.js";
 
 export interface PermissionCheck {
   permission: string;
@@ -72,6 +73,11 @@ export interface CloudConnector {
   /** Normalize one raw record produced by listEvents for this source. */
   normalize(raw: unknown, sourceType: string): CanonicalEvent;
   startStreaming?(handler: StreamHandler): Promise<StreamHandle>;
+  /**
+   * Read-only configuration inventory (identities, grants, trusts, resources) for exposure / attack-path analysis.
+   * Optional and opt-in per connection; implementations call list/search APIs only.
+   */
+  collectInventory?(): Promise<InventorySnapshot>;
   getCheckpoint(sourceId: string): Promise<Checkpoint | null>;
   saveCheckpoint(sourceId: string, cp: Checkpoint): Promise<void>;
   disconnect(): Promise<void>;

@@ -7,6 +7,9 @@ import { api, useAct, useApi } from "@/lib/api";
 import { cn, fmtTime, pct } from "@/lib/utils";
 import { useCan } from "@/components/shell";
 import { EventDrawer } from "@/components/event-drawer";
+import { CampaignGraph, CampaignHeader, CampaignTimeline, WhyLinked } from "@/components/campaign";
+import { IncidentAttackPaths } from "@/components/exposure";
+import { ResponsePanel } from "@/components/response";
 import { Button, Card, ErrorBox, Input, Json, Loading, Select, Severity, Status, Table, Tabs, Tag, Td, Textarea, Verdict } from "@/components/ui";
 
 const MASK_NAMES: Record<string, string> = { IP: "IPs", EMAIL: "emails", USER: "users", SVC: "service accounts", ROLE: "roles", ACCOUNT: "accounts", RESOURCE: "resources" };
@@ -18,7 +21,7 @@ export default function IncidentWorkspace() {
   const key = ["incident", id];
   const q = useApi<any>(key, `/incidents/${id}`, { refetchInterval: 8_000 });
   const [eventId, setEventId] = React.useState<string | null>(null);
-  const [tab, setTab] = React.useState<"evidence" | "events" | "trace" | "audit">("evidence");
+  const [tab, setTab] = React.useState<"timeline" | "graph" | "links" | "paths" | "response" | "evidence" | "events" | "trace" | "audit">("timeline");
   const ai = useApi<any>(["model-providers"], "/model-providers");
   const maskDefault: "on" | "off" = ai.data?.masking ?? "on";
   const investigate = useAct((v: { role: string; masking?: "on" | "off" }) => api(`/incidents/${id}/investigate`, { method: "POST", body: v }), [key]);
@@ -41,7 +44,7 @@ export default function IncidentWorkspace() {
           <div className="flex items-center gap-2 text-xs text-muted"><Link href="/incidents" className="hover:underline">Incidents</Link><span>/</span><span className="mono">{inc.caseId}</span></div>
           <h1 className="mt-1 text-xl font-semibold tracking-tight">{inc.title}</h1>
           <div className="mt-2 flex flex-wrap items-center gap-2">
-            <Severity value={inc.severity} /><Status value={inc.status} /><Tag className="mono">{inc.correlationKey}</Tag>
+            <Severity value={inc.severity} /><Status value={inc.status} />{inc.kind === "campaign" ? <Tag className="text-accent">campaign</Tag> : <Tag className="mono">{inc.correlationKey}</Tag>}
             <span className="text-xs text-muted">{fmtTime(inc.firstSeen)} → {fmtTime(inc.lastSeen)}</span>
           </div>
         </div>
@@ -81,13 +84,20 @@ export default function IncidentWorkspace() {
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="space-y-4 min-w-0">
+          <CampaignHeader incidentId={id} inc={inc} />
           <VerdictPanel d={d} verdict={verdict} contract={contract} evLink={evLink} incidentId={id} queryKey={key} />
 
           <Card pad={false}>
-            <div className="px-2"><Tabs value={tab} onChange={setTab} tabs={[
+            <div className="overflow-x-auto px-2"><Tabs value={tab} onChange={setTab} tabs={[
+              { id: "timeline", label: "Timeline" }, { id: "graph", label: "Graph" }, { id: "links", label: `Why linked (${d.findings.length})` }, { id: "paths", label: "Attack paths" }, { id: "response", label: "Response" },
               { id: "evidence", label: `Evidence (${d.evidence.length})` }, { id: "events", label: `Supporting events (${d.events.length})` },
               { id: "trace", label: `AI reasoning trace (${d.toolCalls.length})` }, { id: "audit", label: `Audit history (${d.audit.length})` },
             ]} /></div>
+            {tab === "timeline" && <CampaignTimeline incidentId={id} onOpenEvent={setEventId} />}
+            {tab === "graph" && <CampaignGraph incidentId={id} />}
+            {tab === "links" && <WhyLinked incidentId={id} onChanged={() => q.refetch()} />}
+            {tab === "paths" && <IncidentAttackPaths incidentId={id} />}
+            {tab === "response" && <ResponsePanel incidentId={id} evLink={evLink} />}
             {tab === "evidence" && (
               <Table head={["", "Claim", "Event", "Time", "Source IP", "Action", "Result"]} empty="No AI evidence yet. Run an investigation.">
                 {d.evidence.map((e: any) => (
@@ -226,6 +236,7 @@ function VerdictPanel({ d, verdict, contract, evLink, incidentId, queryKey }: an
       </div>
       <p className="mt-3 text-[14px] leading-relaxed">{verdict.summary}</p>
       {contract.abstention_reason && <p className="mt-2 text-xs text-muted">Abstention reason: {contract.abstention_reason}</p>}
+      {contract.contract_version === 2 && <ReasoningV2 c={contract} evLink={evLink} />}
 
       <div className="mt-4 grid gap-4 md:grid-cols-2">
         <div>
@@ -286,6 +297,59 @@ function VerdictPanel({ d, verdict, contract, evLink, incidentId, queryKey }: an
       {verdict.reviewStatus !== "pending" && <p className="mt-3 text-xs text-muted">Reviewed {fmtTime(verdict.reviewedAt)}{verdict.reviewComment ? ` — “${verdict.reviewComment}”` : ""}</p>}
       <details className="mt-3"><summary className="cursor-pointer text-xs text-muted">Raw output contract</summary><Json value={contract} className="mt-2" /></details>
     </Card>
+  );
+}
+
+/** Contract v2: what was observed, what is hypothesised, what is unknown — kept visibly apart. */
+function ReasoningV2({ c, evLink }: { c: any; evLink: (id?: string | null) => React.ReactNode }) {
+  const col = (title: string, hint: string, tone: string, children: React.ReactNode, n: number) => (
+    <div className={cn("rounded-md border p-3", tone)}>
+      <div className="mb-1 flex items-baseline justify-between"><h4 className="text-xs font-semibold uppercase">{title}</h4><span className="text-[11px] text-muted">{n}</span></div>
+      <p className="mb-2 text-[11px] text-muted">{hint}</p>
+      {n === 0 ? <p className="text-xs text-muted">None.</p> : children}
+    </div>
+  );
+  const ca = c.campaign_assessment, aa = c.automation_assessment, oa = c.objective_assessment;
+  return (
+    <div className="mt-4 space-y-3">
+      <div className="grid gap-3 lg:grid-cols-3">
+        {col("Observed", "Facts shown by the cited events", "border-emerald-500/30 bg-emerald-500/5", (
+          <ul className="space-y-2 text-[13px]">{c.observations.map((o: any, i: number) => <li key={i}>{o.statement}<div className="mt-0.5 flex flex-wrap gap-1">{o.event_ids.map((e: string) => <span key={e}>{evLink(e)}</span>)}</div></li>)}</ul>
+        ), c.observations.length)}
+        {col("Hypothesised", "Inferences, with confidence and what would settle them", "border-amber-500/30 bg-amber-500/5", (
+          <ul className="space-y-2 text-[13px]">{c.hypotheses.map((h: any, i: number) => (
+            <li key={i}>
+              <div className="flex items-start justify-between gap-2"><span><span className="mr-1 text-[11px] text-muted">#{i}</span>{h.statement}</span><Tag className="tabular-nums">{pct(h.confidence)}</Tag></div>
+              <div className="mt-0.5 text-[11px] text-muted">Confirm: {h.would_confirm} · Refute: {h.would_refute}</div>
+              <div className="mt-0.5 flex flex-wrap gap-1">{h.supporting_event_ids.map((e: string) => <span key={e}>{evLink(e)}</span>)}{h.supporting_link_ids.length > 0 && <Tag>{h.supporting_link_ids.length} correlation link{h.supporting_link_ids.length > 1 ? "s" : ""}</Tag>}</div>
+            </li>
+          ))}</ul>
+        ), c.hypotheses.length)}
+        {col("Unknown", "Open questions and the data that would answer them", "border-slate-500/30 bg-slate-500/5", (
+          <ul className="space-y-2 text-[13px]">{c.unknowns.map((u: any, i: number) => <li key={i}>{u.question}<div className="text-[11px] text-muted">Why: {u.why_unknown} · Needs: {u.data_needed}</div></li>)}</ul>
+        ), c.unknowns.length)}
+      </div>
+      <div className="grid gap-3 md:grid-cols-3">
+        <div className="rounded-md border border-border p-3 text-[13px]">
+          <div className="mb-1 text-xs font-semibold uppercase text-muted">Likely objective</div>
+          {oa && oa.likely_objectives.length ? <><ul className="list-disc pl-4">{oa.likely_objectives.map((o: string) => <li key={o}>{o}</li>)}</ul><div className="mt-1 text-[11px] text-muted">based on hypotheses {oa.basis_hypotheses.map((n: number) => `#${n}`).join(", ")} · stage {oa.stage ? oa.stage.replace(/_/g, " ") : "—"} · confidence {pct(oa.confidence)}</div></> : <p className="text-xs text-muted">Not assessed.</p>}
+        </div>
+        <div className="rounded-md border border-border p-3 text-[13px]">
+          <div className="mb-1 text-xs font-semibold uppercase text-muted">Coordinated campaign?</div>
+          <div className="font-medium">{ca.coordinated}</div><div className="text-[11px] text-muted">{ca.actor_count} actors · {ca.basis_link_ids.length} correlation links cited</div>
+        </div>
+        <div className="rounded-md border border-border p-3 text-[13px]">
+          <div className="mb-1 text-xs font-semibold uppercase text-muted">Automation (behaviour only)</div>
+          <div className="font-medium">{aa.assessment.replace(/_/g, " ")}</div><div className="text-xs">{aa.basis}</div>
+          <div className="mt-1 flex flex-wrap gap-1">{Object.entries(aa.cited_features ?? {}).map(([k, v]) => <Tag key={k}>{k.replace(/_/g, " ")} {String(v)}</Tag>)}</div>
+        </div>
+      </div>
+      {c.techniques.length > 0 && (
+        <div><div className="mb-1 text-xs font-semibold uppercase text-muted">ATT&amp;CK techniques (with evidence)</div>
+          <div className="flex flex-wrap gap-1.5">{c.techniques.map((t: any) => <span key={t.mitre_id} className="inline-flex items-center gap-1"><Tag className="mono">{t.mitre_id} {t.name}</Tag>{t.evidence_event_ids.slice(0, 2).map((e: string) => <span key={e}>{evLink(e)}</span>)}</span>)}</div>
+        </div>
+      )}
+    </div>
   );
 }
 

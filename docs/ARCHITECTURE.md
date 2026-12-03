@@ -216,6 +216,45 @@ remediation_pending → resolved → closed (transition table enforced server-si
 `approval_requests` gate verdict acceptance and recommendations; every mutation writes
 `audit_logs` (actor, action, target, before/after hash, request id).
 
+### G. Human-controlled response (`packages/core/src/response`, `apps/api/src/services/response.ts`)
+
+Vigil drafts, people decide and act, Vigil verifies. No code path writes to a customer cloud.
+
+1. **Draft** — `generatePlan` matches versioned playbooks (seeded `PB-*`, tenant-editable) against the incident's
+   detections, MITRE techniques, achieved stage and signals (attack-path cut points from the exposure engine, public
+   exposure in the affected accounts, credentials seen), then appends AI recommendations as unaccepted proposals.
+   Deterministic: same inputs ⇒ same steps and dedup keys.
+2. **Commands** — copy-ready `gcloud` / `aws` / `az` commands per step. Every interpolated value is validated for its
+   kind (IP, email, ARN, GUID, safe name) and POSIX single-quoted; unknown values stay `<PLACEHOLDERS>`; a value that
+   fails validation produces no command (the manual instructions remain).
+3. **Review & approval** — analysts accept / reject / edit / add steps in a draft and submit it. Admins or owners
+   approve (`response:approve`). Critical incidents use a two-person rule by default
+   (`tenants.settings.response.twoPersonForCritical`): two different approvers, neither the submitter. Approval
+   decisions are append-only.
+4. **Execution** — a person runs the step and records "done" with a note.
+5. **Verification** — `no_activity`: no events from the step's IPs / identities for 60 minutes after it was done;
+   `inventory_absent` / `public_absent`: a configuration snapshot newer than the step no longer contains the trust,
+   grant or public binding (a fresh inventory run is queued); `manual`: the person's note. Failed verification
+   reopens the step. A plan whose steps are all verified is completed. Overdue steps and plans awaiting approval raise
+   alerts.
+
+#### Deferred: authorised automated actions (design only — not built)
+
+Automatic remediation remains a non-goal of the current product. If it is ever added, it must keep these properties:
+
+- **Separate, write-scoped connector** per action family, created and consented to separately from the read-only
+  connection; the read path never gains write permissions.
+- **Per-action approval** — an approved plan authorises nothing by itself; each execution is approved by a person
+  with a dedicated permission, with the two-person rule for destructive or broad actions.
+- **Dry run and blast-radius preview** — show exactly what will change (policy diff, identities and workloads
+  affected, recent use of the permission being removed) before approval.
+- **Reversible by construction** — store the prior state; auto-rollback timer for containment actions (e.g. IP blocks
+  expire), one-click restore.
+- **Kill switch** — organisation-wide and per-connector disable that takes effect immediately; actions never run while
+  verification of a previous action is failing.
+- **Agents never execute** — AI may propose, never trigger; execution is initiated by a person in the UI/API and fully
+  audited (request, approval, diff, result, rollback).
+
 ## 4. Tenancy & security model (summary — see THREAT_MODEL.md)
 
 - Every customer row has `tenant_id`; RLS policies `USING (tenant_id = current_setting('app.tenant_id')::uuid)`

@@ -1,4 +1,6 @@
 import { execFile } from "node:child_process";
+import { azureSnapshot, type AzureResourceRow, type AzureRoleAssignmentRow, type AzureRoleDefinitionRow } from "../exposure/azure.js";
+import type { InventorySnapshot } from "../exposure/types.js";
 import fs from "node:fs/promises";
 import { promisify } from "node:util";
 import { z } from "zod";
@@ -312,6 +314,33 @@ export class AzureConnector implements CloudConnector {
   async getCheckpoint(sourceId: string) { return this.checkpoints?.get(sourceId) ?? null; }
   async saveCheckpoint(sourceId: string, cp: { watermark: string | null; pageToken: string | null }) { await this.checkpoints?.save(sourceId, cp); }
   async disconnect() { this.tokens.clear(); }
+
+  /**
+   * Inventory via Azure Resource Graph: resources (with managed-identity principal ids), role assignments and role
+   * definitions in the subscription. Covered by Reader. Read-only; page-capped.
+   */
+  async collectInventory(): Promise<InventorySnapshot> {
+    const warnings: string[] = [];
+    const query = async <T>(q: string): Promise<T[]> => {
+      const out: T[] = [];
+      let skip: string | undefined;
+      for (let i = 0; i < 40; i++) {
+        const r = await this.request<{ data?: T[]; $skipToken?: string }>("arm", "POST", `${ARM}/providers/Microsoft.ResourceGraph/resources?api-version=2022-10-01`,
+          { subscriptions: [this.cfg.subscriptionId], query: q, options: { $top: 1000, resultFormat: "objectArray", ...(skip ? { $skipToken: skip } : {}) } });
+        out.push(...(r.data ?? []));
+        skip = r.$skipToken;
+        if (!skip) return out;
+      }
+      warnings.push("Resource Graph: stopped after 40 pages; inventory is partial");
+      return out;
+    };
+    const resources = await query<AzureResourceRow>("resources | extend principalId = tostring(properties.principalId) | project id, name, type, tags, properties = pack('principalId', principalId)");
+    const assignments = await query<AzureRoleAssignmentRow>("authorizationresources | where type =~ 'microsoft.authorization/roleassignments' | project id, properties");
+    const definitions = await query<AzureRoleDefinitionRow>("authorizationresources | where type =~ 'microsoft.authorization/roledefinitions' | project id, properties = pack('roleName', tostring(properties.roleName), 'permissions', properties.permissions)");
+    const snap = azureSnapshot(this.cfg.subscriptionId, resources, assignments, definitions);
+    snap.warnings.unshift(...warnings);
+    return snap;
+  }
 }
 
 const safeJson = (s: string) => { try { return JSON.parse(s); } catch { return s; } };
@@ -409,6 +438,7 @@ export const azureConnectorDefinition: ConnectorDefinition<AzureConfig, AzureCre
       note: `Never assign Owner, Contributor or User Access Administrator — the connection test flags them as over-privileged. Vigil only reads.${c.authMode === "workload_identity" && !rt.env.AZURE_FEDERATED_TOKEN_FILE ? " This Vigil runtime has no AZURE_FEDERATED_TOKEN_FILE set yet." : ""}`,
     };
   },
+  inventory: { roles: "Reader on the subscription", apis: "Azure Resource Graph (resources, authorizationresources)" },
   auditSourcePrefixes: ["azure_activity", "azure_entra_audit"],
   formHelp: "Assign Reader / Monitoring Reader on the subscription (+ AuditLog.Read.All for Graph or Log Analytics Reader on the workspace). Owner / Contributor / User Access Administrator are flagged as over-privileged.",
 };

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import {
-  approvalRequests, auditLogs, detectionRules, findings, incidentEvents, incidentNotes, incidents, investigationEvidence, investigationRuns,
+  approvalRequests, auditLogs, correlationDecisions, detectionRules, findings, incidentEvents, incidentLinks, incidentNotes, incidents, investigationEvidence, investigationRuns,
   investigationToolCalls, investigationVerdicts, memberships, recommendations, securityEvents, securityKnowledge, users,
 } from "@vigil/db";
 import { IdParam, newApp, Pagination, route, tenantTx } from "../lib/context.js";
@@ -12,6 +12,9 @@ import { pgQueue } from "../lib/queue.js";
 import { getDb } from "../db.js";
 import { startAgentRun } from "../services/investigation.js";
 import { enqueueIncidentAlert } from "../services/notifications.js";
+import { incidentGraph, incidentSummary, incidentTimeline } from "../services/campaign.js";
+import { incidentExposure, tenantExposure } from "../services/exposure.js";
+import { ACTIVE_STATUSES, mergeIncidents, rejectLink, replayCorrelation, splitFindings } from "../services/correlation.js";
 import { SEVERITY_ORDER, type Severity } from "@vigil/core";
 
 export const incidentRoutes = newApp();
@@ -30,18 +33,22 @@ export const TRANSITIONS: Record<Status, Status[]> = {
 
 route(incidentRoutes, "get", "/incidents", {
   summary: "List incidents", tags: ["incidents"],
-  query: Pagination.extend({ status: z.string().max(32).optional(), severity: z.string().max(16).optional(), open: z.coerce.boolean().optional() }),
+  query: Pagination.extend({ status: z.string().max(32).optional(), severity: z.string().max(16).optional(), open: z.coerce.boolean().optional(), kind: z.enum(["single", "campaign"]).optional() }),
 }, async (c, { query }) =>
   tenantTx(c, "read", async (tx) => {
     const w = [];
     if (query.status) w.push(eq(incidents.status, query.status as Status));
     if (query.severity) w.push(eq(incidents.severity, query.severity as any));
     if (query.open) w.push(inArray(incidents.status, ["new", "investigating", "needs_review", "confirmed", "remediation_pending"]));
+    if (query.kind) w.push(eq(incidents.kind, query.kind));
     const rows = await tx.select({ i: incidents, verdict: investigationVerdicts.verdict, confidence: investigationVerdicts.confidence, reviewStatus: investigationVerdicts.reviewStatus, assignee: users.displayName })
       .from(incidents).leftJoin(investigationVerdicts, eq(investigationVerdicts.id, incidents.currentVerdictId)).leftJoin(users, eq(users.id, incidents.assigneeId))
       .where(w.length ? and(...w) : undefined).orderBy(desc(incidents.lastSeen)).limit(query.limit).offset(query.offset);
     const counts = await tx.select({ incidentId: incidentEvents.incidentId, n: sql<number>`count(*)::int` }).from(incidentEvents).groupBy(incidentEvents.incidentId);
-    return c.json({ items: rows.map((r) => ({ ...r.i, caseId: `CASE-${String(r.i.caseNumber).padStart(4, "0")}`, verdict: r.verdict, confidence: r.confidence, reviewStatus: r.reviewStatus, assignee: r.assignee, eventCount: counts.find((x) => x.incidentId === r.i.id)?.n ?? 0 })) });
+    const ids = rows.map((r) => r.i.id);
+    const actors = ids.length ? (await tx.execute(sql`select ie.incident_id, count(distinct ie.entity_id)::int as n from incident_entities ie join entities e on e.id = ie.entity_id
+      where ie.incident_id = any(${`{${ids.join(",")}}`}::uuid[]) and e.type in ('ip', 'principal', 'access_key') group by 1`)) as unknown as Array<{ incident_id: string; n: number }> : [];
+    return c.json({ items: rows.map((r) => ({ ...r.i, campaign: undefined, caseId: `CASE-${String(r.i.caseNumber).padStart(4, "0")}`, verdict: r.verdict, confidence: r.confidence, reviewStatus: r.reviewStatus, assignee: r.assignee, eventCount: counts.find((x) => x.incidentId === r.i.id)?.n ?? 0, actorCount: actors.find((x) => x.incident_id === r.i.id)?.n ?? 0 })) });
   }));
 
 route(incidentRoutes, "get", "/incidents/{id}", { summary: "Incident workspace: case, evidence, verdicts, runs, notes, audit", tags: ["incidents"], params: IdParam }, async (c, { params }) =>
@@ -162,3 +169,107 @@ route(incidentRoutes, "post", "/incidents/{id}/triage", { summary: "Queue Detect
     await pgQueue.enqueue(tx, a.tenantId, "agent_run", { incidentId: params.id, role: "detection_analyst", triggeredBy: a.user.id });
     return c.json({ queued: true });
   }));
+
+// ---------- campaign correlation ----------
+const asHttp = (e: unknown): never => {
+  const err = e as Error & { status?: number };
+  if (err.status === 404) throw notFound("link");
+  if (err.status === 409) throw conflict(err.message);
+  if (err.status === 400 || /cannot split|no such findings/.test(err.message)) throw badRequest(err.message);
+  throw e;
+};
+
+route(incidentRoutes, "get", "/incidents/{id}/links", { summary: "Why each finding is part of this incident (correlator and analyst decisions, scored reasons)", tags: ["incidents"], params: IdParam }, async (c, { params }) =>
+  tenantTx(c, "read", async (tx) => {
+    const [inc] = await tx.select({ id: incidents.id }).from(incidents).where(eq(incidents.id, params.id));
+    if (!inc) throw notFound("incident");
+    const links = await tx.select({ l: incidentLinks, title: findings.title, ruleSlug: detectionRules.ruleId, findingIncident: findings.incidentId }).from(incidentLinks)
+      .innerJoin(findings, eq(findings.id, incidentLinks.findingId)).innerJoin(detectionRules, eq(detectionRules.id, findings.ruleId))
+      .where(eq(incidentLinks.incidentId, params.id)).orderBy(asc(incidentLinks.createdAt)).limit(1000);
+    const decisions = await tx.select().from(correlationDecisions).where(eq(correlationDecisions.incidentId, params.id)).orderBy(desc(correlationDecisions.createdAt)).limit(200);
+    return c.json({
+      items: links.map((r) => ({ ...r.l, findingTitle: r.title, ruleId: r.ruleSlug, active: !r.l.rejectedAt && r.findingIncident === params.id })),
+      decisions,
+    });
+  }));
+
+route(incidentRoutes, "post", "/incidents/{id}/merge", {
+  summary: "Merge other incidents into this one (their findings and events move here; they are closed with merged_into)", tags: ["incidents"], params: IdParam,
+  body: z.object({ incidentIds: z.array(z.string().uuid()).min(1).max(20), reason: z.string().trim().min(3).max(2000) }),
+}, async (c, { params, body }) =>
+  tenantTx(c, "incidents:write", async (tx, a) => {
+    const ids = [...new Set(body.incidentIds)];
+    if (ids.includes(params.id)) throw badRequest("cannot merge an incident into itself");
+    const rows = await tx.select().from(incidents).where(inArray(incidents.id, [params.id, ...ids]));
+    const target = rows.find((r) => r.id === params.id);
+    if (!target) throw notFound("incident");
+    if (rows.length !== ids.length + 1) throw notFound("incident");
+    if (target.mergedInto || !(ACTIVE_STATUSES as readonly string[]).includes(target.status)) throw badRequest("target incident must be open");
+    if (rows.some((r) => r.mergedInto)) throw badRequest("an incident in the list was already merged");
+    await mergeIncidents(tx, a.tenantId, params.id, ids, { type: "user", id: a.user.id }, body.reason, "analyst_merge");
+    return c.json({ ok: true, incidentId: params.id, merged: ids });
+  }));
+
+route(incidentRoutes, "post", "/incidents/{id}/split", {
+  summary: "Split findings out of this incident into a new incident", tags: ["incidents"], params: IdParam,
+  body: z.object({ findingIds: z.array(z.string().uuid()).min(1).max(200), reason: z.string().trim().min(3).max(2000) }),
+}, async (c, { params, body }) =>
+  tenantTx(c, "incidents:write", async (tx, a) => {
+    const [inc] = await tx.select().from(incidents).where(eq(incidents.id, params.id));
+    if (!inc) throw notFound("incident");
+    const id = await splitFindings(tx, a.tenantId, params.id, [...new Set(body.findingIds)], { type: "user", id: a.user.id }, body.reason).catch(asHttp);
+    return c.json({ ok: true, incidentId: id });
+  }));
+
+route(incidentRoutes, "post", "/incident-links/{id}/reject", {
+  summary: "Reject a correlation link: split the finding out; optionally mark the linking entity as shared infrastructure", tags: ["incidents"], params: IdParam,
+  body: z.object({ reason: z.string().trim().min(3).max(2000), blockEntity: z.object({ type: z.string().max(32), value: z.string().max(512) }).optional() }),
+}, async (c, { params, body }) =>
+  tenantTx(c, "incidents:write", async (tx, a) => {
+    if (body.blockEntity && !can(a.role, "knowledge:approve")) throw forbidden("marking shared infrastructure needs knowledge:approve");
+    const r = await rejectLink(tx, a.tenantId, params.id, { id: a.user.id, email: a.user.email }, body.reason, body.blockEntity).catch(asHttp);
+    return c.json({ ok: true, ...r });
+  }));
+
+route(incidentRoutes, "post", "/correlation/replay", {
+  summary: "Dry-run: re-cluster a window's findings with the current campaign correlation settings and compare with today's incidents (writes nothing)", tags: ["incidents"],
+  body: z.object({ start: z.string().datetime({ offset: true }), end: z.string().datetime({ offset: true }) }),
+}, async (c, { body }) =>
+  tenantTx(c, "incidents:write", async (tx, a) => {
+    const start = new Date(body.start), end = new Date(body.end);
+    if (!(end > start) || end.getTime() - start.getTime() > 31 * 86_400_000) throw badRequest("window must be positive and at most 31 days");
+    const r = await replayCorrelation(tx, a.tenantId, { start, end });
+    await a.audit({ action: "correlation.replay", targetType: "tenant", targetId: a.tenantId, details: { start: body.start, end: body.end, findings: r.findings, proposed: r.proposed_campaigns } });
+    return c.json(r);
+  }));
+
+route(incidentRoutes, "get", "/incidents/{id}/campaign", { summary: "Deterministic campaign summary: actors, infrastructure, targets, stage, success vs attempts (no AI)", tags: ["incidents"], params: IdParam }, async (c, { params }) =>
+  tenantTx(c, "read", async (tx) => {
+    const r = await incidentSummary(tx, params.id);
+    if (!r) throw notFound("incident");
+    return c.json(r);
+  }));
+
+route(incidentRoutes, "get", "/incidents/{id}/graph", { summary: "Entity / finding graph of an incident (capped; see truncated)", tags: ["incidents"], params: IdParam }, async (c, { params }) =>
+  tenantTx(c, "read", async (tx) => {
+    const [inc] = await tx.select({ id: incidents.id }).from(incidents).where(eq(incidents.id, params.id));
+    if (!inc) throw notFound("incident");
+    return c.json(await incidentGraph(tx, params.id));
+  }));
+
+route(incidentRoutes, "get", "/incidents/{id}/timeline", { summary: "Actor swim-lane timeline with kill-chain stage and success per event (capped)", tags: ["incidents"], params: IdParam }, async (c, { params }) =>
+  tenantTx(c, "read", async (tx) => {
+    const [inc] = await tx.select({ id: incidents.id }).from(incidents).where(eq(incidents.id, params.id));
+    if (!inc) throw notFound("incident");
+    return c.json(await incidentTimeline(tx, params.id));
+  }));
+
+route(incidentRoutes, "get", "/incidents/{id}/exposure", { summary: "Attack paths from the identities this incident used to crown-jewel assets, per the latest configuration inventory, with the next plausible stage and the control that cuts it", tags: ["exposure"], params: IdParam }, async (c, { params }) =>
+  tenantTx(c, "read", async (tx) => {
+    const [inc] = await tx.select({ id: incidents.id }).from(incidents).where(eq(incidents.id, params.id));
+    if (!inc) throw notFound("incident");
+    return c.json(await incidentExposure(tx, params.id));
+  }));
+
+route(incidentRoutes, "get", "/exposure", { summary: "Exposure posture: public exposures and identities that can reach account administration or secrets, per the latest inventory of each connection", tags: ["exposure"] }, async (c) =>
+  tenantTx(c, "read", async (tx) => c.json(await tenantExposure(tx))));

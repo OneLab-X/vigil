@@ -63,6 +63,8 @@ export const sessions = pgTable("sessions", {
 
 // ---------- cloud connectivity ----------
 export const cloudConnections = pgTable("cloud_connections", {
+  /** opt-in read-only configuration inventory (migration 0014) */
+  inventoryEnabled: boolean("inventory_enabled").notNull().default(false),
   id: id(),
   tenantId: tenantId(),
   /** connector id from the registry (gcp | aws | …); validated by the app, not a DB enum (migration 0008) */
@@ -201,6 +203,157 @@ export const securityEvents = pgTable("security_events", {
   index("security_events_categories_gin").using("gin", t.categories),
 ]);
 
+// ---------- entities (campaign intelligence, migration 0010) ----------
+/** Typed identifier derived from events (see packages/core/src/entities). One row per (tenant, type, value). */
+export const entities = pgTable("entities", {
+  id: id(),
+  tenantId: tenantId(),
+  type: text("type").notNull(), // ip | netblock | asn | principal | access_key | user_agent_fp | path_template | resource | account
+  value: text("value").notNull(),
+  firstSeen: timestamp("first_seen", { withTimezone: true }).notNull(),
+  lastSeen: timestamp("last_seen", { withTimezone: true }).notNull(),
+  eventCount: bigint("event_count", { mode: "number" }).notNull().default(0),
+  /** descriptive attributes (ua_class, ip_class, asn org, …) + `prevalence` computed by the prevalence job */
+  attributes: jsonb("attributes").notNull().default({}),
+  extractorVersion: integer("extractor_version").notNull().default(1),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("entities_tenant_type_value_uq").on(t.tenantId, t.type, t.value),
+  index("entities_tenant_type_seen_idx").on(t.tenantId, t.type, t.lastSeen),
+  // + partial expression indexes on ip entities' attributes->>'netblock' / 'asn' (migration 0010)
+]);
+
+/** Event ↔ entity association. Insert/delete only (events are immutable). */
+export const eventEntities = pgTable("event_entities", {
+  tenantId: uuid("tenant_id").notNull(), // no tenants FK on purpose (cascades via events/entities; RLS enforces)
+  eventId: uuid("event_id").notNull().references(() => securityEvents.id, { onDelete: "cascade" }),
+  entityId: uuid("entity_id").notNull().references(() => entities.id, { onDelete: "cascade" }),
+  role: text("role").notNull(), // actor | target | context
+  eventTimestamp: timestamp("event_timestamp", { withTimezone: true }).notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.eventId, t.entityId, t.role] }),
+  index("event_entities_entity_ts_idx").on(t.tenantId, t.entityId, t.eventTimestamp),
+  index("event_entities_tenant_ts_idx").on(t.tenantId, t.eventTimestamp),
+]);
+
+// ---------- behaviour baselines (migration 0011) ----------
+/** Bounded sample of behavioural feature values per actor-window; input to behavior_baselines. */
+export const behaviorObservations = pgTable("behavior_observations", {
+  tenantId: tenantId(),
+  scope: text("scope").notNull(),
+  feature: text("feature").notNull(),
+  windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+  actorHash: text("actor_hash").notNull(),
+  value: doublePrecision("value").notNull(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.scope, t.feature, t.windowStart, t.actorHash] }),
+  index("behavior_observations_window_idx").on(t.tenantId, t.windowStart),
+]);
+
+/** Robust baseline (median / MAD) per tenant × scope × feature. */
+export const behaviorBaselines = pgTable("behavior_baselines", {
+  tenantId: tenantId(),
+  scope: text("scope").notNull(),
+  feature: text("feature").notNull(),
+  median: doublePrecision("median").notNull(),
+  mad: doublePrecision("mad").notNull(),
+  samples: integer("samples").notNull(),
+  windowDays: integer("window_days").notNull(),
+  computedAt: timestamp("computed_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.tenantId, t.scope, t.feature] })]);
+
+// ---------- exposure inventory (migration 0014) ----------
+/** Read-only configuration inventory snapshot (InventorySnapshot from packages/core/src/exposure). */
+export const inventorySnapshots = pgTable("inventory_snapshots", {
+  id: id(),
+  tenantId: tenantId(),
+  connectionId: uuid("connection_id").notNull().references(() => cloudConnections.id, { onDelete: "cascade" }),
+  provider: text("provider").notNull(),
+  account: text("account").notNull(),
+  source: text("source").notNull(),
+  status: text("status").notNull(), // succeeded | failed
+  error: text("error"),
+  counts: jsonb("counts").notNull().default({}),
+  warnings: jsonb("warnings").notNull().default([]),
+  snapshot: jsonb("snapshot"),
+  collectedAt: timestamp("collected_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("inventory_snapshots_conn_idx").on(t.tenantId, t.connectionId, t.collectedAt)]);
+
+// ---------- response (migration 0015) ----------
+export const responsePlaybooks = pgTable("response_playbooks", {
+  id: id(),
+  tenantId: tenantId(),
+  playbookId: text("playbook_id").notNull(),
+  version: integer("version").notNull().default(1),
+  /** Playbook from packages/core/src/response/types.ts */
+  definition: jsonb("definition").notNull(),
+  enabled: boolean("enabled").notNull().default(true),
+  owner: text("owner"),
+  createdBy: uuid("created_by").references(() => users.id),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex("response_playbooks_uq").on(t.tenantId, t.playbookId, t.version)]);
+
+export const responsePlans = pgTable("response_plans", {
+  id: id(),
+  tenantId: tenantId(),
+  incidentId: uuid("incident_id").notNull().references(() => incidents.id, { onDelete: "cascade" }),
+  version: integer("version").notNull(),
+  status: text("status").notNull().default("draft"), // draft | pending_approval | approved | rejected | superseded | completed
+  requiredApprovals: integer("required_approvals").notNull().default(1),
+  inputs: jsonb("inputs").notNull().default({}),
+  createdBy: uuid("created_by").references(() => users.id),
+  submittedBy: uuid("submitted_by").references(() => users.id),
+  submittedAt: timestamp("submitted_at", { withTimezone: true }),
+  approvedAt: timestamp("approved_at", { withTimezone: true }),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [uniqueIndex("response_plans_uq").on(t.tenantId, t.incidentId, t.version)]);
+
+export const responsePlanSteps = pgTable("response_plan_steps", {
+  id: id(),
+  tenantId: tenantId(),
+  planId: uuid("plan_id").notNull().references(() => responsePlans.id, { onDelete: "cascade" }),
+  seq: integer("seq").notNull(),
+  dedupKey: text("dedup_key").notNull(),
+  source: text("source").notNull(), // playbook | exposure | ai | analyst
+  playbookId: text("playbook_id"),
+  stepKey: text("step_key").notNull(),
+  title: text("title").notNull(),
+  why: text("why").notNull(),
+  targets: jsonb("targets").notNull().default([]),
+  risk: text("risk").notNull(),
+  rollback: text("rollback").notNull(),
+  ownerRole: text("owner_role").notNull(),
+  instructions: text("instructions").notNull(),
+  commands: jsonb("commands").notNull().default([]),
+  verify: jsonb("verify").notNull(),
+  evidenceEventIds: jsonb("evidence_event_ids").notNull().default([]),
+  status: text("status").notNull().default("proposed"), // proposed | accepted | rejected | done | verified | verification_failed
+  edited: boolean("edited").notNull().default(false),
+  dueMinutes: integer("due_minutes").notNull(),
+  dueAt: timestamp("due_at", { withTimezone: true }),
+  doneBy: uuid("done_by").references(() => users.id),
+  doneAt: timestamp("done_at", { withTimezone: true }),
+  doneNote: text("done_note"),
+  verifiedAt: timestamp("verified_at", { withTimezone: true }),
+  verification: jsonb("verification"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [uniqueIndex("response_plan_steps_uq").on(t.planId, t.seq), index("response_plan_steps_due_idx").on(t.tenantId, t.status, t.dueAt)]);
+
+export const responsePlanApprovals = pgTable("response_plan_approvals", {
+  id: id(),
+  tenantId: tenantId(),
+  planId: uuid("plan_id").notNull().references(() => responsePlans.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => users.id),
+  decision: text("decision").notNull(),
+  comment: text("comment"),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex("response_plan_approvals_uq").on(t.planId, t.userId)]);
+
 // ---------- detection ----------
 export const detectionRules = pgTable("detection_rules", {
   id: id(),
@@ -271,6 +424,15 @@ export const incidents = pgTable("incidents", {
   correlationKey: text("correlation_key").notNull(),
   firstSeen: timestamp("first_seen", { withTimezone: true }).notNull(),
   lastSeen: timestamp("last_seen", { withTimezone: true }).notNull(),
+  /** single | campaign (migration 0012) */
+  kind: text("kind").notNull().default("single"),
+  campaignScore: real("campaign_score"),
+  /** correlator aggregate: { targets, timings, rule_ids, accounts, finding_count, continuation_of } */
+  campaign: jsonb("campaign").notNull().default({}),
+  mergedInto: uuid("merged_into"),
+  /** furthest kill-chain stage with a successful event / furthest stage attempted (migration 0013) */
+  stage: text("stage"),
+  attemptedStage: text("attempted_stage"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [
@@ -286,6 +448,46 @@ export const incidentEvents = pgTable("incident_events", {
   addedBy: text("added_by").notNull().default("correlator"),
   createdAt: createdAt(),
 }, (t) => [primaryKey({ columns: [t.incidentId, t.eventId] })]);
+
+/** Entities involved in an incident (aggregated from its events). */
+export const incidentEntities = pgTable("incident_entities", {
+  tenantId: tenantId(),
+  incidentId: uuid("incident_id").notNull().references(() => incidents.id, { onDelete: "cascade" }),
+  entityId: uuid("entity_id").notNull().references(() => entities.id, { onDelete: "cascade" }),
+  role: text("role").notNull(),
+  firstSeen: timestamp("first_seen", { withTimezone: true }).notNull(),
+  lastSeen: timestamp("last_seen", { withTimezone: true }).notNull(),
+  eventCount: integer("event_count").notNull().default(0),
+}, (t) => [primaryKey({ columns: [t.incidentId, t.entityId, t.role] }), index("incident_entities_entity_idx").on(t.tenantId, t.entityId)]);
+
+/** Why a finding is part of an incident (correlator or analyst decision, with scored reasons). */
+export const incidentLinks = pgTable("incident_links", {
+  id: id(),
+  tenantId: tenantId(),
+  incidentId: uuid("incident_id").notNull().references(() => incidents.id, { onDelete: "cascade" }),
+  findingId: uuid("finding_id").notNull().references(() => findings.id, { onDelete: "cascade" }),
+  decision: text("decision").notNull(), // founding | attach | bridge | analyst_merge | analyst_split | legacy
+  score: real("score"),
+  reasons: jsonb("reasons").notNull().default([]),
+  correlationVersion: integer("correlation_version").notNull(),
+  createdBy: text("created_by").notNull().default("correlator"),
+  createdAt: createdAt(),
+  rejectedAt: timestamp("rejected_at", { withTimezone: true }),
+  rejectedBy: uuid("rejected_by").references(() => users.id),
+}, (t) => [index("incident_links_incident_idx").on(t.tenantId, t.incidentId, t.createdAt), index("incident_links_finding_idx").on(t.findingId)]);
+
+/** Append-only history of correlation decisions (system and analyst). */
+export const correlationDecisions = pgTable("correlation_decisions", {
+  id: id(),
+  tenantId: tenantId(),
+  incidentId: uuid("incident_id").references(() => incidents.id, { onDelete: "cascade" }),
+  action: text("action").notNull(), // attach | new | bridge | merge | split | reject_link
+  actorType: text("actor_type").notNull(),
+  actorId: text("actor_id").notNull(),
+  reason: text("reason"),
+  details: jsonb("details").notNull().default({}),
+  createdAt: createdAt(),
+}, (t) => [index("correlation_decisions_incident_idx").on(t.tenantId, t.incidentId, t.createdAt)]);
 
 export const incidentNotes = pgTable("incident_notes", {
   id: id(),

@@ -46,6 +46,9 @@ Scope: control plane API, agent worker, tool broker, connectors, Postgres, web U
 | T25 | Alert flooding (mass incidents spam Slack / mailboxes, provider throttling) | D | Per-channel cap per 10-minute window, then one summary; deliveries deduplicated per incident/event/severity step | Done, tested |
 | T26 | Personal data leaving via alerts to third-party chat / mail | I | Alerts carry incident metadata only (no evidence); per-channel entity redaction; documented in SELF_HOSTING | Done. Residual: titles can contain identifiers unless redaction is on |
 | T17 | Malicious tool outputs (data that looks like tool schema) | T | Tool results serialized as JSON strings within untrusted envelope; agent parses only its own model output | Done |
+| T27 | Configuration inventory widens Vigil's read access (IAM policies, role assignments, resource names) | I/E | Opt-in per connection (`connections:write`, audited); read-only list/search APIs only (Cloud Asset Inventory, IAM GetAccountAuthorizationDetails, Azure Resource Graph); documented minimal roles (cloudasset.viewer + iam.securityReviewer, SecurityAudit, Reader); snapshots immutable to the app role, pruned to 10 per connection | Done (fixtures; not live-tested) |
+| T28 | Attack paths over- or under-state risk (conditions, deny statements, SCPs, org policies not evaluated) | T | Unevaluable elements mark edges `uncertain`, never certain; unknown roles contribute no capability and are listed as warnings; every path states "reachable per configuration as of <time>"; agents told paths are not events | Done |
+| T29 | Prompt injection through inventory names/labels reaching agents | T | `get_exposure_paths` output passes through the same masking and untrusted-data envelope as events; no free-text labels are sent beyond resource names | Done |
 
 ## Residual risks / open items
 - Investigation context (redacted log excerpts incl. client IPs, URLs, identities) is sent to the model

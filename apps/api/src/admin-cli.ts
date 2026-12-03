@@ -7,6 +7,8 @@
  *   verify-evidence [--sample N]                         re-hash a random sample of stored raw evidence
  *   init-storage                                         create the S3 evidence bucket (versioned)
  *   status                                               counts for post-restore checks
+ *   backfill-entities [--since ISO] [--org SLUG]         derive entities for events stored before migration 0010
+ *   compute-prevalence [--org SLUG]                      recompute entity prevalence now
  * One-time passwords are printed once to this terminal and must be changed at first sign-in.
  */
 import { asc, eq, sql } from "drizzle-orm";
@@ -18,6 +20,7 @@ import { audit } from "./lib/audit.js";
 import { createTenant, inviteMember } from "./services/tenancy.js";
 import type { Role } from "./lib/rbac.js";
 import { blobStore } from "./lib/blobstore.js";
+import { backfillEntities, computePrevalence } from "./services/entities.js";
 
 const [cmd, ...rest] = process.argv.slice(2);
 const args: Record<string, string> = {};
@@ -110,8 +113,20 @@ try {
   } else if (cmd === "status") {
     const r = await db.execute(sql`select (select count(*) from users)::int as users`) as unknown as Array<{ users: number }>;
     console.log(JSON.stringify({ users: r[0]?.users }));
+  } else if (cmd === "backfill-entities" || cmd === "compute-prevalence") {
+    const since = args.since ? new Date(args.since) : undefined;
+    if (since && Number.isNaN(since.getTime())) throw new Error("--since must be an ISO date");
+    for (const id of await tenantIds()) {
+      if (args.org) {
+        const [t] = await withTenant(db, { tenantId: id }, (tx) => tx.select({ slug: tenants.slug }).from(tenants).where(eq(tenants.id, id)));
+        if (t?.slug !== args.org && id !== args.org) continue;
+      }
+      if (cmd === "backfill-entities") console.log(`${id}: ${JSON.stringify(await backfillEntities(db, id, { since }))}`);
+      const p = await withTenant(db, { tenantId: id }, (tx) => computePrevalence(tx, id));
+      console.log(`${id}: prevalence ${JSON.stringify(p)}`);
+    }
   } else {
-    console.error("usage: vigil-admin create-owner --email E --name N --org O [--slug S] | add-member --email E --name N --role R [--org SLUG] | reset-password --email E | verify-audit | verify-evidence [--sample N] | init-storage | status");
+    console.error("usage: vigil-admin create-owner --email E --name N --org O [--slug S] | add-member --email E --name N --role R [--org SLUG] | reset-password --email E | verify-audit | verify-evidence [--sample N] | init-storage | status | backfill-entities [--since ISO] [--org SLUG] | compute-prevalence [--org SLUG]");
     process.exitCode = 2;
   }
 } catch (e) {
