@@ -26,7 +26,10 @@ features.splice(2, 0,
   { t: "Behaviour, not guesses", d: "Vigil measures how an actor behaves — inhuman tempo, sequential-id walking, changing the request after a denial. It never claims to know which AI or tool is behind it." },
   { t: "What could they reach next?", d: "Optional read-only inventory of GCP, AWS and Azure permissions shows the paths from a compromised identity to your secrets and admin rights, and the permission to remove to cut them." },
 );
-const connectors = ["Google Cloud", "AWS", "Microsoft Azure", "Datadog", "New Relic"];
+const connectors = [
+  { name: "Google Cloud", slug: "google-cloud" }, { name: "AWS", slug: "aws" }, { name: "Microsoft Azure", slug: "azure" },
+  { name: "Okta", slug: "okta" }, { name: "Datadog", slug: "datadog" }, { name: "New Relic", slug: "new-relic" },
+];
 const gallery = [
   { id: "campaign", label: "Campaign", src: "30-campaign-overview", alt: "Campaign overview with kill-chain stage bar, actor counts, top targets and strongest behaviour signals", natural: true },
   { id: "timeline", label: "Timeline", src: "31-campaign-timeline", alt: "Attack timeline with one lane per actor, coloured by kill-chain stage", natural: true },
@@ -102,7 +105,8 @@ const docs = [
     <section class="band" aria-label="Supported sources">
       <div class="wrap band-in">
         <span class="muted">Reads from</span>
-        <ul class="chips">{connectors.map((c) => <li>{c}</li>)}</ul>
+        <ul class="chips">{connectors.map((c) => <li><a href={`${base}docs/connections/${c.slug}/`}><img src={`${base}images/logos/${c.slug}.svg`} alt="" width="20" height="20" loading="lazy" />{c.name}</a></li>)}</ul>
+        <a class="muted" href={`${base}docs/connections/`}>All connectors →</a>
       </div>
     </section>
 
@@ -262,7 +266,10 @@ const docs = [
   .band { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--bg-alt); }
   .band-in { display: flex; align-items: center; gap: 16px; padding-top: 18px; padding-bottom: 18px; flex-wrap: wrap; justify-content: center; font-size: 14px; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0; padding: 0; }
-  .chips li { padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); font-weight: 600; }
+  .chips li { border: 1px solid var(--line); border-radius: 999px; background: var(--card); font-weight: 600; }
+  .chips a { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; color: inherit; text-decoration: none; border-radius: 999px; }
+  .chips a:hover, .chips a:focus-visible { background: var(--line); }
+  .chips img { border-radius: 5px; }
 
   .sec { padding: 88px 0; }
   .sec.alt { background: var(--bg-alt); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
