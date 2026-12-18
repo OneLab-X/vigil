@@ -46,7 +46,15 @@ const smtp = new SMTPServer({
 const emailConfig = (over: Record<string, unknown> = {}) => ({ host: "127.0.0.1", port: SMTP_PORT, security: "none", allowInsecure: true, verifyCert: false,
   username: "alerts", from: "vigil@alpha.test", fromName: "Vigil", to: ["soc@alpha.test"], ...over });
 
-async function makeFinding(tenantId: string, severity: string, ip = `198.51.100.${Math.floor(Math.random() * 250) + 1}`, title = `Suspicious activity from ${ip}`) {
+// Each default finding gets its own IP. Findings that share an IP correlate into one incident (and incidents persist
+// across tests in this file), so random IPs occasionally merged two "separate" incidents and made alert counts flaky.
+let nextIp = 0;
+const uniqueIp = () => {
+  if (++nextIp > 254) throw new Error("makeFinding: out of unique test IPs");
+  return `198.51.100.${nextIp}`;
+};
+
+async function makeFinding(tenantId: string, severity: string, ip = uniqueIp(), title = `Suspicious activity from ${ip}`) {
   return withTenant(getDb(), { tenantId }, async (tx) => {
     const [rule] = await tx.select({ id: detectionRules.id }).from(detectionRules).limit(1);
     const now = new Date();
