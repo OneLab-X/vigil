@@ -2,7 +2,7 @@
 
 ![Connections](images/10-connections.webp)
 
-A connection gives Vigil **read-only** access to one cloud account or log platform. Each connection has log sources
+A connection gives Vigil **read-only** access to one cloud account, log platform or identity provider (Okta). Each connection has log sources
 (for example App Engine request logs, Cloud Audit Logs, CloudTrail management events); ingestion runs per source,
 incrementally, with checkpoints.
 
