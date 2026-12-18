@@ -19,5 +19,13 @@
 - [[Operations]]
 - [[Settings]]
 
+**Connectors**
+- [[Google Cloud]]
+- [[AWS]]
+- [[Azure]]
+- [[Okta]]
+- [[Datadog]]
+- [[New Relic]]
+
 **Project**
 - [[Maintaining this Wiki]]

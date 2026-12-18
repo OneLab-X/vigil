@@ -1,3 +1,19 @@
 :root { --sl-color-accent-low: #1e1b4b; --sl-color-accent: #6366f1; --sl-color-accent-high: #c7d2fe; }
 :root[data-theme="light"] { --sl-color-accent-low: #e0e7ff; --sl-color-accent: #4f46e5; --sl-color-accent-high: #312e81; }
 .sl-markdown-content img { border: 1px solid var(--sl-color-gray-5); border-radius: 0.5rem; }
+
+/* Connector grid on /docs/connections/ (raw HTML in docs/wiki/Connections.md) */
+.sl-markdown-content .connector-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 0.75rem; margin-top: 1rem; }
+.sl-markdown-content .connector-grid > * { margin-top: 0; }
+.sl-markdown-content .connector-card {
+  display: flex; flex-direction: column; gap: 0.35rem; padding: 1rem; text-decoration: none; color: var(--sl-color-white);
+  border: 1px solid var(--sl-color-gray-5); border-radius: 0.75rem; background: var(--sl-color-gray-7, var(--sl-color-black));
+  transition: border-color 0.15s, transform 0.15s;
+}
+.sl-markdown-content .connector-card:hover, .sl-markdown-content .connector-card:focus-visible { border-color: var(--sl-color-accent); transform: translateY(-2px); }
+.sl-markdown-content .connector-card img { border: 0; border-radius: 0.6rem; width: 3rem; height: 3rem; margin: 0 0 0.25rem; }
+.sl-markdown-content .connector-card strong { font-size: var(--sl-text-lg); }
+.sl-markdown-content .connector-card span { font-size: var(--sl-text-sm); color: var(--sl-color-gray-3); line-height: 1.4; }
+/* Logo next to the title of each connector page */
+.sl-markdown-content img.connector-logo { border: 0; border-radius: 0.6rem; float: right; margin: 0 0 1rem 1rem; }
+@media (prefers-reduced-motion: reduce) { .sl-markdown-content .connector-card { transition: none; } .sl-markdown-content .connector-card:hover { transform: none; } }
