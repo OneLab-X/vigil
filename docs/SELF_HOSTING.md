@@ -363,6 +363,33 @@ Ingestion queries `SELECT * FROM Log WHERE … SINCE <ms> UNTIL <ms> LIMIT MAX` 
 that returns the 5,000-row cap (or times out) is halved and re-queried, so nothing is silently truncated; overlap
 from the scheduler is removed by `messageId` / content-hash dedupe.
 
+### Okta
+Vigil reads the Okta **System Log** (`GET /api/v1/logs`) — sign-ins, MFA, admin role grants, API tokens, policy and
+log-stream changes, ThreatInsight detections. It never changes users, apps or policies.
+
+**Recommended: OAuth service app** (can be limited to one read scope):
+1. *Applications → Create App Integration → API Services* → name it `vigil-reader`.
+2. *General → Client Credentials → Edit* → **Public key / Private key** → *Add key → Generate new key*. Copy the
+   private key (PEM). Clear **Require Demonstrating Proof of Possession (DPoP)** — Vigil does not support DPoP yet,
+   and the connection test says so if it is still on.
+3. *Okta API Scopes* → grant **`okta.logs.read`** only.
+4. *Admin roles → Edit assignments* → **Read-only Administrator** only.
+5. In Vigil: *Connections → Add connection → Okta* with the org URL (`https://<org>.okta.com`, `oktapreview.com`,
+   `okta-emea.com` or `okta-gov.com` — not a custom domain), client ID, optional key ID and the private key (PEM or
+   JWK, RSA or EC P-256). The key is encrypted, never returned and scrubbed from errors.
+
+**API token (SSWS)** also works but cannot be scoped: it carries every right of the admin who created it and expires
+after 30 days unused. Create it as an admin who holds only the Read-only Administrator role.
+
+**Test** gets a token (OAuth) and flags any granted scope beyond `okta.logs.read`, or (API token) reads the token
+owner's admin roles and flags anything other than Read-only / Report Administrator as **over-privileged**, then reads
+one System Log record. Okta keeps System Log events for 90 days and allows roughly 60 log requests a minute per org,
+shared with other clients: Vigil pages with the `after` cursor (only links on the same org are followed), honours
+`X-Rate-Limit-Reset` on 429 and pauses when the window is spent. The source filter uses System Log syntax, e.g.
+`eventType sw "user."`. Seed rules `VGL-OKTA-001…006` cover MFA push fatigue, threats and breached credentials,
+admin role grants, impersonation and MFA factor resets; generic rules also fire on Okta API token creation, policy
+changes, disabled log streams and repeated failed sign-ins.
+
 ### Exposure inventory (optional)
 
 For **Exposure** and the incident **Attack paths** tab, turn on **Inventory** on a GCP, AWS or Azure connection

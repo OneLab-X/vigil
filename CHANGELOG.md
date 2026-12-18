@@ -6,6 +6,18 @@ Release notes for each GitHub release are taken from the matching section of thi
 
 ## [Unreleased]
 
+### Added
+- Okta connector (identity provider). Reads the Okta System Log (`GET /api/v1/logs`) with an OAuth API Services app
+  (`client_credentials` + `private_key_jwt`, scope `okta.logs.read`, RSA or EC keys) or an API token. Org URLs are
+  limited to Okta-operated domains; paging follows only same-org `after` cursors and honours Okta rate-limit headers.
+  The connection test flags scopes beyond `okta.logs.read`, or API-token owners with admin roles other than Read-only /
+  Report Administrator, as over-privileged. DPoP-bound service apps are reported with a clear message (not supported
+  yet). Events map to the canonical model (sign-in success/failure, rejected Okta Verify pushes, admin role grants,
+  API token creation, policy and log-stream changes, ThreatInsight findings). New seed rules `VGL-OKTA-001…006`
+  (MFA push fatigue, push accepted after rejections, threat/breached credential, admin role granted, impersonation,
+  all MFA factors reset) reach existing organizations automatically. Fixtures, tests and
+  `scripts/verify-okta-live.mts` included.
+
 ## [0.2.0] - 2026-12-04
 
 Campaign intelligence release: detect, correlate, reconstruct, investigate and respond to coordinated attack
