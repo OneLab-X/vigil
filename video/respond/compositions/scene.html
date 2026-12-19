@@ -1,0 +1,95 @@
+<template>
+<style>
+:root { --ground: #0b0d14; --card: #141826; --line: #2a3047; --ink: #e6e8ef; --muted: #9aa3b5; --accent: #818cf8; --green: #34d399; --amber: #fbbf24; --red: #f87171; }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+
+#root { color: var(--ink); font-family: Inter, sans-serif; position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+.glow { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background: radial-gradient(900px 600px at 78% 40%, #1b1f3a 0%, rgba(11,13,20,0) 70%); }
+.mono { font-family: "JetBrains Mono", monospace; }
+
+#left { position: absolute; left: 192px; top: 200px; width: 600px; height: 700px; }
+#badge { font: 700 26px/1 "JetBrains Mono", monospace; letter-spacing: 0.12em; color: var(--accent); }
+#title { margin-top: 26px; font-size: 84px; line-height: 1.02; font-weight: 700; letter-spacing: -0.03em; }
+#title .w { display: inline-block; }
+#lede { margin-top: 28px; font-size: 30px; line-height: 1.35; color: var(--muted); font-weight: 400; }
+#caps { position: absolute; left: 0; top: 408px; width: 600px; height: 170px; }
+.cap { position: absolute; left: 0; top: 0; width: 600px; padding-left: 22px; border-left: 4px solid var(--accent); font-size: 28px; line-height: 1.38; color: var(--ink); font-weight: 500; opacity: 0; }
+#dots { position: absolute; left: 0; top: 640px; display: flex; align-items: center; gap: 12px; }
+#dots i { width: 44px; height: 8px; border-radius: 4px; background: var(--line); display: block; }
+#dots i.on { background: var(--accent); }
+#dots span { margin-left: 10px; font-size: 22px; font-weight: 700; color: var(--muted); }
+
+#stage { position: absolute; left: 824px; top: 166px; width: 868px; height: 680px; }
+#zoom { position: absolute; left: 0; top: 0; width: 868px; height: 680px; zoom: 1.12; }
+#draw, #shot { position: absolute; left: 0; top: 0; width: 868px; height: 680px; }
+#shot { opacity: 0; border-radius: 20px; overflow: hidden; border: 1px solid var(--line); background: var(--card); box-shadow: 0 30px 80px -20px rgba(0,0,0,.7); }
+#shot-in { position: absolute; left: 0; width: 868px; }
+#shot-in img { display: block; width: 868px; height: auto; }
+#shot-tag { position: absolute; right: 18px; bottom: 18px; padding: 10px 18px; border-radius: 999px; background: rgba(79,70,229,.92); color: #fff; font-size: 22px; font-weight: 600; opacity: 0; }
+
+.card { position: absolute; background: var(--card); border: 1.5px solid var(--line); border-radius: 18px; }
+.lbl { font-size: 22px; font-weight: 600; color: var(--muted); letter-spacing: 0.02em; }
+.pill { position: absolute; display: flex; align-items: center; gap: 10px; padding: 0 20px; height: 52px; border-radius: 999px; font-size: 24px; font-weight: 600; white-space: nowrap; border: 1.5px solid var(--line); background: var(--card); }
+.pill.green { color: var(--green); border-color: rgba(52,211,153,.5); background: rgba(52,211,153,.1); }
+.pill.amber { color: var(--amber); border-color: rgba(251,191,36,.5); background: rgba(251,191,36,.1); }
+.pill.red { color: var(--red); border-color: rgba(248,113,113,.5); background: rgba(248,113,113,.1); }
+.pill.accent { color: var(--accent); border-color: rgba(129,140,248,.55); background: rgba(129,140,248,.12); }
+.row { position: absolute; display: flex; align-items: center; gap: 14px; padding: 0 16px; height: 52px; border-radius: 12px; font: 500 22px "JetBrains Mono", monospace; white-space: nowrap; }
+.row.hit { background: rgba(251,191,36,.14); color: var(--amber); }
+.tick { color: var(--green); font-weight: 700; }
+
+
+</style>
+<div id="root" data-composition-id="scene" data-width="1920" data-height="1080">
+  <div class="glow"></div>
+  <div id="left">
+    <p id="badge">STEP 05 OF 06</p>
+    <h1 id="title"><span class="w">Respond</span></h1>
+    <p id="lede">See how far the attack got and what it could reach next. People run the plan.</p>
+    <div id="caps"><p class="cap" id="cap0">Vigil maps what the compromised identity could reach next.</p><p class="cap" id="cap1">It names the one permission to remove to cut the path.</p><p class="cap" id="cap2">A plan with copy-ready commands. You run it; Vigil never changes your cloud.</p><p class="cap" id="cap3">Review the plan, run it yourself, and Vigil verifies the result.</p></div>
+    <div id="dots"><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="on"></i><i class=""></i><span>Vigil</span></div>
+  </div>
+  <div id="stage">
+    <div id="zoom"><div id="draw"><svg width="868" height="680" viewBox="0 0 868 680" style="position:absolute;left:0;top:0" fill="none"><path id="ar1" d="M190 146 L 240 146" pathLength="1" stroke-dasharray="1 1.2" stroke-dashoffset="1.1" stroke="#f87171" stroke-width="3" stroke-linecap="round" /><path id="ar2" d="M440 130 L 540 66" pathLength="1" stroke-dasharray="1 1.2" stroke-dashoffset="1.1" stroke="#f87171" stroke-width="3" stroke-linecap="round" /><path id="ar3" d="M440 162 L 540 226" pathLength="1" stroke-dasharray="1 1.2" stroke-dashoffset="1.1" stroke="#f87171" stroke-width="3" stroke-linecap="round" /><g id="cut"><path d="M470 176 L 510 216 M510 176 L 470 216" stroke="#fbbf24" stroke-width="7" stroke-linecap="round"/></g></svg><div id="na" class="card" style="left:0px;top:110px;width:190px;height:72px"><div style="line-height:72px;text-align:center;font-size:24px;font-weight:700;color:#f87171">ci-key</div></div><div id="nb" class="card" style="left:240px;top:110px;width:200px;height:72px"><div style="line-height:72px;text-align:center;font-size:24px;font-weight:600">role: editor</div></div><div id="nc" class="card" style="left:540px;top:30px;width:220px;height:72px"><div style="line-height:72px;text-align:center;font-size:24px;font-weight:600">read secrets</div></div><div id="nd" class="card" style="left:540px;top:190px;width:220px;height:72px"><div style="line-height:72px;text-align:center;font-size:24px;font-weight:600">project admin</div></div><div id="cutp" class="pill amber" style="left:0;top:296px;height:48px;font-size:22px">remove one permission</div><div id="cl" class="pill green" style="left:400px;top:296px;height:48px;font-size:22px"><span>✓</span>path to admin cut</div><div id="plan" class="card" style="left:0px;top:372px;width:868px;height:308px"><div class="lbl" style="position:absolute;left:24px;top:18px">RESPONSE PLAN · DRAFT</div><div id="code" style="position:absolute;left:24px;top:60px;width:820px;height:136px;border-radius:12px;background:#05070d;padding:16px 20px;font:500 24px/1.55 'JetBrains Mono',monospace;color:#c7d2fe">gcloud projects remove-iam-policy-binding \<br/>&nbsp;&nbsp;prod --role=roles/owner \<br/>&nbsp;&nbsp;--member=serviceAccount:ci@prod</div><div id="b1" class="pill accent" style="left:24px;top:222px">1 Approve</div><div id="b2" class="pill" style="left:226px;top:222px">2 You run it</div><div id="b3" class="pill green" style="left:440px;top:222px"><span>✓</span>3 Vigil verifies</div></div></div>
+    <div id="shot" data-layout-allow-overflow><div id="shot-in" style="top:0px"><img id="shot-img" src="assets/shot.jpg" alt="" width="868" height="999" /></div><p id="shot-tag">In Vigil · demo data</p></div></div>
+  </div>
+</div>
+<script>
+const tl = gsap.timeline({ paused: true });
+const E = "power3.out";
+const show = (sel, at, d = 0.4, y = 14) => tl.fromTo(sel, { opacity: 0, y, filter: "blur(6px)" }, { opacity: 1, y: 0, filter: "blur(0px)", duration: d, ease: E }, at);
+const pop = (sel, at, d = 0.35) => tl.fromTo(sel, { opacity: 0, scale: 0.86 }, { opacity: 1, scale: 1, duration: d, ease: "back.out(1.4)" }, at);
+const hide = (sel, at, d = 0.25) => tl.to(sel, { opacity: 0, duration: d, ease: "power2.in" }, at);
+const draw = (sel, at, d = 0.6) => tl.fromTo(sel, { strokeDashoffset: 1.1 }, { strokeDashoffset: 0, duration: d, ease: "power2.inOut" }, at);
+const T = {"a":1.2,"b":5.8,"c":10.4,"d":15};
+
+// the stage builds in; the header is on screen from frame 0 (it is the poster)
+show("#stage", 0.3, 0.6, 18);
+
+// captions: one per phase, swapped in place
+const caps = [T.a, T.b, T.c, T.d];
+caps.forEach((at, i) => {
+  show("#cap" + i, at, 0.4, 10);
+  if (i < caps.length - 1) hide("#cap" + i, caps[i + 1] - 0.3, 0.25);
+});
+
+pop("#na", T.a, 0.35); draw("#ar1", T.a + 0.5, 0.4); pop("#nb", T.a + 0.8, 0.35);
+draw("#ar2", T.a + 1.3, 0.5); draw("#ar3", T.a + 1.3, 0.5); pop("#nc", T.a + 1.7, 0.35); pop("#nd", T.a + 1.7, 0.35);
+tl.fromTo("#cut", { opacity: 0, scale: 0.4, transformOrigin: "490px 196px" }, { opacity: 1, scale: 1, duration: 0.35, ease: "back.out(2)" }, T.b);
+tl.to("#ar3", { stroke: "#4b5563", duration: 0.3 }, T.b + 0.2);
+tl.to("#nd", { opacity: 0.45, duration: 0.3 }, T.b + 0.3);
+show("#cutp", T.b + 0.8, 0.4, 8);
+show("#cl", T.b + 2.6, 0.4, 8);
+show("#plan", T.c, 0.5);
+show("#b1", T.c + 0.9, 0.35, 6); show("#b2", T.c + 1.6, 0.35, 6); show("#b3", T.c + 2.3, 0.35, 6);
+
+// real screen: the drawn explainer fades out, the product screen pans
+hide("#draw", T.d - 0.3, 0.35);
+tl.fromTo("#shot", { opacity: 0, scale: 1.03 }, { opacity: 1, scale: 1, duration: 0.6, ease: "power2.out" }, T.d - 0.1);
+tl.fromTo("#shot-in", { y: 0 }, { y: -319, duration: 20 - T.d - 1.8, ease: "power1.inOut" }, T.d + 1.0);
+tl.fromTo("#shot-tag", { opacity: 0 }, { opacity: 1, duration: 0.4, ease: E }, T.d + 0.5);
+
+window.__timelines["scene"] = tl;
+</script>
+</template>

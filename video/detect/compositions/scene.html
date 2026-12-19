@@ -1,0 +1,93 @@
+<template>
+<style>
+:root { --ground: #0b0d14; --card: #141826; --line: #2a3047; --ink: #e6e8ef; --muted: #9aa3b5; --accent: #818cf8; --green: #34d399; --amber: #fbbf24; --red: #f87171; }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+
+#root { color: var(--ink); font-family: Inter, sans-serif; position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+.glow { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background: radial-gradient(900px 600px at 78% 40%, #1b1f3a 0%, rgba(11,13,20,0) 70%); }
+.mono { font-family: "JetBrains Mono", monospace; }
+
+#left { position: absolute; left: 192px; top: 200px; width: 600px; height: 700px; }
+#badge { font: 700 26px/1 "JetBrains Mono", monospace; letter-spacing: 0.12em; color: var(--accent); }
+#title { margin-top: 26px; font-size: 84px; line-height: 1.02; font-weight: 700; letter-spacing: -0.03em; }
+#title .w { display: inline-block; }
+#lede { margin-top: 28px; font-size: 30px; line-height: 1.35; color: var(--muted); font-weight: 400; }
+#caps { position: absolute; left: 0; top: 408px; width: 600px; height: 170px; }
+.cap { position: absolute; left: 0; top: 0; width: 600px; padding-left: 22px; border-left: 4px solid var(--accent); font-size: 28px; line-height: 1.38; color: var(--ink); font-weight: 500; opacity: 0; }
+#dots { position: absolute; left: 0; top: 640px; display: flex; align-items: center; gap: 12px; }
+#dots i { width: 44px; height: 8px; border-radius: 4px; background: var(--line); display: block; }
+#dots i.on { background: var(--accent); }
+#dots span { margin-left: 10px; font-size: 22px; font-weight: 700; color: var(--muted); }
+
+#stage { position: absolute; left: 824px; top: 166px; width: 868px; height: 680px; }
+#zoom { position: absolute; left: 0; top: 0; width: 868px; height: 680px; zoom: 1.12; }
+#draw, #shot { position: absolute; left: 0; top: 0; width: 868px; height: 680px; }
+#shot { opacity: 0; border-radius: 20px; overflow: hidden; border: 1px solid var(--line); background: var(--card); box-shadow: 0 30px 80px -20px rgba(0,0,0,.7); }
+#shot-in { position: absolute; left: 0; width: 868px; }
+#shot-in img { display: block; width: 868px; height: auto; }
+#shot-tag { position: absolute; right: 18px; bottom: 18px; padding: 10px 18px; border-radius: 999px; background: rgba(79,70,229,.92); color: #fff; font-size: 22px; font-weight: 600; opacity: 0; }
+
+.card { position: absolute; background: var(--card); border: 1.5px solid var(--line); border-radius: 18px; }
+.lbl { font-size: 22px; font-weight: 600; color: var(--muted); letter-spacing: 0.02em; }
+.pill { position: absolute; display: flex; align-items: center; gap: 10px; padding: 0 20px; height: 52px; border-radius: 999px; font-size: 24px; font-weight: 600; white-space: nowrap; border: 1.5px solid var(--line); background: var(--card); }
+.pill.green { color: var(--green); border-color: rgba(52,211,153,.5); background: rgba(52,211,153,.1); }
+.pill.amber { color: var(--amber); border-color: rgba(251,191,36,.5); background: rgba(251,191,36,.1); }
+.pill.red { color: var(--red); border-color: rgba(248,113,113,.5); background: rgba(248,113,113,.1); }
+.pill.accent { color: var(--accent); border-color: rgba(129,140,248,.55); background: rgba(129,140,248,.12); }
+.row { position: absolute; display: flex; align-items: center; gap: 14px; padding: 0 16px; height: 52px; border-radius: 12px; font: 500 22px "JetBrains Mono", monospace; white-space: nowrap; }
+.row.hit { background: rgba(251,191,36,.14); color: var(--amber); }
+.tick { color: var(--green); font-weight: 700; }
+
+
+</style>
+<div id="root" data-composition-id="scene" data-width="1920" data-height="1080">
+  <div class="glow"></div>
+  <div id="left">
+    <p id="badge">STEP 02 OF 06</p>
+    <h1 id="title"><span class="w">Detect</span></h1>
+    <p id="lede">Deterministic, versioned rules mapped to MITRE. No LLM decides what is suspicious.</p>
+    <div id="caps"><p class="cap" id="cap0">Normalized events stream through deterministic detection rules.</p><p class="cap" id="cap1">Rules are versioned and mapped to MITRE ATT&CK, including behavioural ones.</p><p class="cap" id="cap2">A match becomes a finding that links back to its exact events.</p><p class="cap" id="cap3">Every rule shows its severity, MITRE techniques and version.</p></div>
+    <div id="dots"><i class=""></i><i class="on"></i><i class=""></i><i class=""></i><i class=""></i><i class=""></i><span>Vigil</span></div>
+  </div>
+  <div id="stage">
+    <div id="zoom"><div id="draw"><div id="e0" class="row" style="left:0;top:8px;width:470px">10:41:58  GetCallerIdentity</div><div id="e1" class="row" style="left:0;top:72px;width:470px">10:42:01  ListBuckets</div><div id="e2" class="row" style="left:0;top:136px;width:470px">10:42:03  ListSecrets</div><div id="e3" class="row" style="left:0;top:200px;width:470px">10:42:04  GetSecretValue</div><div id="e4" class="row" style="left:0;top:264px;width:470px">10:42:07  CreateAccessKey</div><div id="e5" class="row" style="left:0;top:328px;width:470px">10:42:09  AttachPolicy</div><div id="e6" class="row" style="left:0;top:392px;width:470px">10:42:12  DescribeInstances</div><div id="e7" class="row" style="left:0;top:456px;width:470px">10:42:15  ListUsers</div><svg width="868" height="680" viewBox="0 0 868 680" style="position:absolute;left:0;top:0" fill="none"><path id="lk1" d="M470 354 L 500 354" pathLength="1" stroke-dasharray="1 1.2" stroke-dashoffset="1.1" stroke="#fbbf24" stroke-width="3" stroke-linecap="round" /><path id="lk2" d="M684 300 L 684 340" pathLength="1" stroke-dasharray="1 1.2" stroke-dashoffset="1.1" stroke="#818cf8" stroke-width="3" stroke-linecap="round" /></svg><div id="rule" class="card" style="left:500px;top:0px;width:368px;height:300px"><div class="lbl" style="position:absolute;left:22px;top:18px">RULE · v3</div><div style="position:absolute;left:22px;top:52px;font-size:28px;font-weight:700">priv-escalation</div><div class="pill red" style="left:22px;top:104px;height:44px;font-size:22px">T1098 · High</div><div id="c0" class="mono" style="position:absolute;left:22px;top:170px;font:500 22px 'JetBrains Mono',monospace">action: AttachPolicy <span class="tick">✓</span></div><div id="c1" class="mono" style="position:absolute;left:22px;top:210px;font:500 22px 'JetBrains Mono',monospace">policy: *Admin* <span class="tick">✓</span></div><div id="c2" class="mono" style="position:absolute;left:22px;top:250px;font:500 22px 'JetBrains Mono',monospace">ip: not seen before <span class="tick">✓</span></div></div><div id="find" class="card" style="left:500px;top:340px;width:368px;height:220px"><div class="pill red" style="left:22px;top:20px;height:44px;font-size:22px">Finding · High</div><div style="position:absolute;left:22px;top:84px;font-size:28px;font-weight:700">Privilege escalation</div><div class="mono" style="position:absolute;left:22px;top:136px;font:500 22px 'JetBrains Mono',monospace;color:#9aa3b5">linked: evt_5b1c<br/>rule priv-escalation v3</div></div><div id="np" class="pill green" style="left:500px;top:598px"><span>✓</span>Same input, same result</div></div>
+    <div id="shot" data-layout-allow-overflow><div id="shot-in" style="top:0px"><img id="shot-img" src="assets/shot.jpg" alt="" width="868" height="978" /></div><p id="shot-tag">In Vigil · demo data</p></div></div>
+  </div>
+</div>
+<script>
+const tl = gsap.timeline({ paused: true });
+const E = "power3.out";
+const show = (sel, at, d = 0.4, y = 14) => tl.fromTo(sel, { opacity: 0, y, filter: "blur(6px)" }, { opacity: 1, y: 0, filter: "blur(0px)", duration: d, ease: E }, at);
+const pop = (sel, at, d = 0.35) => tl.fromTo(sel, { opacity: 0, scale: 0.86 }, { opacity: 1, scale: 1, duration: d, ease: "back.out(1.4)" }, at);
+const hide = (sel, at, d = 0.25) => tl.to(sel, { opacity: 0, duration: d, ease: "power2.in" }, at);
+const draw = (sel, at, d = 0.6) => tl.fromTo(sel, { strokeDashoffset: 1.1 }, { strokeDashoffset: 0, duration: d, ease: "power2.inOut" }, at);
+const T = {"a":1.2,"b":5.8,"c":10.4,"d":15};
+
+// the stage builds in; the header is on screen from frame 0 (it is the poster)
+show("#stage", 0.3, 0.6, 18);
+
+// captions: one per phase, swapped in place
+const caps = [T.a, T.b, T.c, T.d];
+caps.forEach((at, i) => {
+  show("#cap" + i, at, 0.4, 10);
+  if (i < caps.length - 1) hide("#cap" + i, caps[i + 1] - 0.3, 0.25);
+});
+
+for (let i = 0; i < 8; i++) show("#e" + i, T.a + i * 0.28, 0.35, 8);
+show("#rule", T.b, 0.5);
+for (let i = 0; i < 3; i++) show("#c" + i, T.b + 0.7 + i * 0.5, 0.35, 6);
+tl.to("#e5", { backgroundColor: "rgba(251,191,36,.16)", color: "#fbbf24", duration: 0.3 }, T.c);
+draw("#lk1", T.c + 0.1, 0.3); draw("#lk2", T.c + 0.1, 0.3);
+show("#find", T.c + 0.4, 0.5);
+show("#np", T.c + 1.4, 0.4);
+
+// real screen: the drawn explainer fades out, the product screen pans
+hide("#draw", T.d - 0.3, 0.35);
+tl.fromTo("#shot", { opacity: 0, scale: 1.03 }, { opacity: 1, scale: 1, duration: 0.6, ease: "power2.out" }, T.d - 0.1);
+tl.fromTo("#shot-in", { y: 0 }, { y: -298, duration: 20 - T.d - 1.8, ease: "power1.inOut" }, T.d + 1.0);
+tl.fromTo("#shot-tag", { opacity: 0 }, { opacity: 1, duration: 0.4, ease: E }, T.d + 0.5);
+
+window.__timelines["scene"] = tl;
+</script>
+</template>
