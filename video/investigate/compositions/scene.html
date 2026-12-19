@@ -1,0 +1,93 @@
+<template>
+<style>
+:root { --ground: #0b0d14; --card: #141826; --line: #2a3047; --ink: #e6e8ef; --muted: #9aa3b5; --accent: #818cf8; --green: #34d399; --amber: #fbbf24; --red: #f87171; }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+
+#root { color: var(--ink); font-family: Inter, sans-serif; position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+.glow { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background: radial-gradient(900px 600px at 78% 40%, #1b1f3a 0%, rgba(11,13,20,0) 70%); }
+.mono { font-family: "JetBrains Mono", monospace; }
+
+#left { position: absolute; left: 192px; top: 200px; width: 600px; height: 700px; }
+#badge { font: 700 26px/1 "JetBrains Mono", monospace; letter-spacing: 0.12em; color: var(--accent); }
+#title { margin-top: 26px; font-size: 84px; line-height: 1.02; font-weight: 700; letter-spacing: -0.03em; }
+#title .w { display: inline-block; }
+#lede { margin-top: 28px; font-size: 30px; line-height: 1.35; color: var(--muted); font-weight: 400; }
+#caps { position: absolute; left: 0; top: 408px; width: 600px; height: 170px; }
+.cap { position: absolute; left: 0; top: 0; width: 600px; padding-left: 22px; border-left: 4px solid var(--accent); font-size: 28px; line-height: 1.38; color: var(--ink); font-weight: 500; opacity: 0; }
+#dots { position: absolute; left: 0; top: 640px; display: flex; align-items: center; gap: 12px; }
+#dots i { width: 44px; height: 8px; border-radius: 4px; background: var(--line); display: block; }
+#dots i.on { background: var(--accent); }
+#dots span { margin-left: 10px; font-size: 22px; font-weight: 700; color: var(--muted); }
+
+#stage { position: absolute; left: 824px; top: 166px; width: 868px; height: 680px; }
+#zoom { position: absolute; left: 0; top: 0; width: 868px; height: 680px; zoom: 1.12; }
+#draw, #shot { position: absolute; left: 0; top: 0; width: 868px; height: 680px; }
+#shot { opacity: 0; border-radius: 20px; overflow: hidden; border: 1px solid var(--line); background: var(--card); box-shadow: 0 30px 80px -20px rgba(0,0,0,.7); }
+#shot-in { position: absolute; left: 0; width: 868px; }
+#shot-in img { display: block; width: 868px; height: auto; }
+#shot-tag { position: absolute; right: 18px; bottom: 18px; padding: 10px 18px; border-radius: 999px; background: rgba(79,70,229,.92); color: #fff; font-size: 22px; font-weight: 600; opacity: 0; }
+
+.card { position: absolute; background: var(--card); border: 1.5px solid var(--line); border-radius: 18px; }
+.lbl { font-size: 22px; font-weight: 600; color: var(--muted); letter-spacing: 0.02em; }
+.pill { position: absolute; display: flex; align-items: center; gap: 10px; padding: 0 20px; height: 52px; border-radius: 999px; font-size: 24px; font-weight: 600; white-space: nowrap; border: 1.5px solid var(--line); background: var(--card); }
+.pill.green { color: var(--green); border-color: rgba(52,211,153,.5); background: rgba(52,211,153,.1); }
+.pill.amber { color: var(--amber); border-color: rgba(251,191,36,.5); background: rgba(251,191,36,.1); }
+.pill.red { color: var(--red); border-color: rgba(248,113,113,.5); background: rgba(248,113,113,.1); }
+.pill.accent { color: var(--accent); border-color: rgba(129,140,248,.55); background: rgba(129,140,248,.12); }
+.row { position: absolute; display: flex; align-items: center; gap: 14px; padding: 0 16px; height: 52px; border-radius: 12px; font: 500 22px "JetBrains Mono", monospace; white-space: nowrap; }
+.row.hit { background: rgba(251,191,36,.14); color: var(--amber); }
+.tick { color: var(--green); font-weight: 700; }
+
+
+</style>
+<div id="root" data-composition-id="scene" data-width="1920" data-height="1080">
+  <div class="glow"></div>
+  <div id="left">
+    <p id="badge">STEP 04 OF 06</p>
+    <h1 id="title"><span class="w">Investigate</span></h1>
+    <p id="lede">AI agents gather evidence through a governed broker. Every claim cites a stored event.</p>
+    <div id="caps"><p class="cap" id="cap0">Agents reach evidence only through a tool broker, with masked identifiers.</p><p class="cap" id="cap1">The verdict separates observed facts, hypotheses and unknowns.</p><p class="cap" id="cap2">Every claim cites a stored event. A claim with no event is rejected.</p><p class="cap" id="cap3">The incident workspace keeps the full AI trace for review.</p></div>
+    <div id="dots"><i class=""></i><i class=""></i><i class=""></i><i class="on"></i><i class=""></i><i class=""></i><span>Vigil</span></div>
+  </div>
+  <div id="stage">
+    <div id="zoom"><div id="draw"><div id="agent" class="card" style="left:0px;top:0px;width:400px;height:380px"><div class="lbl" style="position:absolute;left:22px;top:18px">INVESTIGATION AGENT</div><div id="t0" class="mono" style="position:absolute;left:22px;top:66px;font:500 22px/44px 'JetBrains Mono',monospace">query_events <span class="tick">✓</span></div><div id="t1" class="mono" style="position:absolute;left:22px;top:118px;font:500 22px/44px 'JetBrains Mono',monospace">get_identity <span class="tick">✓</span></div><div id="t2" class="mono" style="position:absolute;left:22px;top:170px;font:500 22px/44px 'JetBrains Mono',monospace">related_ips <span class="tick">✓</span></div><div id="t3" class="mono" style="position:absolute;left:22px;top:222px;font:500 22px/44px 'JetBrains Mono',monospace">read_knowledge <span class="tick">✓</span></div><div id="bk" class="lbl" style="position:absolute;left:22px;top:290px;line-height:1.35;color:#818cf8">via tool broker<br/>allowlist · masked IDs</div></div><div id="ground" class="card" style="left:0px;top:410px;width:400px;height:160px"><div class="lbl" style="position:absolute;left:22px;top:16px">GROUNDING CHECK</div><div id="gr0" class="mono" style="position:absolute;left:22px;top:58px;font:500 22px/40px 'JetBrains Mono',monospace">claim 1 → evt_4f2a <span class="tick">✓</span></div><div id="gr1" class="mono" style="position:absolute;left:22px;top:102px;font:500 22px/40px 'JetBrains Mono',monospace">claim 2 → evt_91c0 <span class="tick">✓</span></div></div><div id="verdict" class="card" style="left:432px;top:0px;width:436px;height:570px"><div class="lbl" style="position:absolute;left:24px;top:18px">VERDICT</div><div id="v0" style="position:absolute;left:24px;top:70px;width:390px"><div style="font:700 22px/1 Inter;letter-spacing:.08em;color:#34d399">OBSERVED</div><div style="margin-top:14px;font-size:26px;font-weight:600;line-height:1.25">Key created from a new IP</div><div class="pill accent" style="position:relative;margin-top:14px;height:40px;font:500 20px 'JetBrains Mono',monospace;display:inline-flex">evt_4f2a</div></div><div id="v1" style="position:absolute;left:24px;top:234px;width:390px"><div style="font:700 22px/1 Inter;letter-spacing:.08em;color:#fbbf24">HYPOTHESIS</div><div style="margin-top:14px;font-size:26px;font-weight:600;line-height:1.25">CI key was stolen</div><div class="pill accent" style="position:relative;margin-top:14px;height:40px;font:500 20px 'JetBrains Mono',monospace;display:inline-flex">evt_91c0</div></div><div id="v2" style="position:absolute;left:24px;top:398px;width:390px"><div style="font:700 22px/1 Inter;letter-spacing:.08em;color:#9aa3b5">UNKNOWN</div><div style="margin-top:14px;font-size:26px;font-weight:600;line-height:1.25">How the key leaked</div><div style="margin-top:14px;font-size:22px;color:#9aa3b5">Left open, not guessed</div></div></div><div id="rej" class="pill red" style="left:0;top:606px"><span>✕</span>No stored event → run rejected</div></div>
+    <div id="shot" data-layout-allow-overflow><div id="shot-in" style="top:0px"><img id="shot-img" src="assets/shot.jpg" alt="" width="868" height="934" /></div><p id="shot-tag">In Vigil · demo data</p></div></div>
+  </div>
+</div>
+<script>
+const tl = gsap.timeline({ paused: true });
+const E = "power3.out";
+const show = (sel, at, d = 0.4, y = 14) => tl.fromTo(sel, { opacity: 0, y, filter: "blur(6px)" }, { opacity: 1, y: 0, filter: "blur(0px)", duration: d, ease: E }, at);
+const pop = (sel, at, d = 0.35) => tl.fromTo(sel, { opacity: 0, scale: 0.86 }, { opacity: 1, scale: 1, duration: d, ease: "back.out(1.4)" }, at);
+const hide = (sel, at, d = 0.25) => tl.to(sel, { opacity: 0, duration: d, ease: "power2.in" }, at);
+const draw = (sel, at, d = 0.6) => tl.fromTo(sel, { strokeDashoffset: 1.1 }, { strokeDashoffset: 0, duration: d, ease: "power2.inOut" }, at);
+const T = {"a":1.2,"b":5.8,"c":10.4,"d":15};
+
+// the stage builds in; the header is on screen from frame 0 (it is the poster)
+show("#stage", 0.3, 0.6, 18);
+
+// captions: one per phase, swapped in place
+const caps = [T.a, T.b, T.c, T.d];
+caps.forEach((at, i) => {
+  show("#cap" + i, at, 0.4, 10);
+  if (i < caps.length - 1) hide("#cap" + i, caps[i + 1] - 0.3, 0.25);
+});
+
+for (let i = 0; i < 4; i++) show("#t" + i, T.a + i * 0.55, 0.4, 8);
+show("#bk", T.a + 2.4, 0.4, 6);
+show("#verdict", T.b, 0.5);
+for (let i = 0; i < 3; i++) show("#v" + i, T.b + 0.6 + i * 0.7, 0.4, 8);
+show("#ground", T.c, 0.5);
+for (let i = 0; i < 2; i++) show("#gr" + i, T.c + 0.6 + i * 0.5, 0.35, 6);
+show("#rej", T.c + 1.8, 0.4, 8);
+
+// real screen: the drawn explainer fades out, the product screen pans
+hide("#draw", T.d - 0.3, 0.35);
+tl.fromTo("#shot", { opacity: 0, scale: 1.03 }, { opacity: 1, scale: 1, duration: 0.6, ease: "power2.out" }, T.d - 0.1);
+tl.fromTo("#shot-in", { y: 0 }, { y: -254, duration: 20 - T.d - 1.8, ease: "power1.inOut" }, T.d + 1.0);
+tl.fromTo("#shot-tag", { opacity: 0 }, { opacity: 1, duration: 0.4, ease: E }, T.d + 0.5);
+
+window.__timelines["scene"] = tl;
+</script>
+</template>

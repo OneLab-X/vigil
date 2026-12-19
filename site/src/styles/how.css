@@ -1,0 +1,26 @@
+/* Walkthrough page (how-it-works.astro). Builds on the shared tokens in site.css. */
+.how-hero { padding: 72px 0 56px; text-align: center; background: radial-gradient(1200px 500px at 50% -10%, var(--accent-soft), transparent 70%); }
+.how-hero h1 { font-size: clamp(32px, 5.4vw, 54px); max-width: 860px; margin: 0 auto; font-weight: 800; }
+.how-hero h1 em { font-style: normal; color: var(--accent); }
+.how-hero .lede { max-width: 720px; margin: 20px auto 0; font-size: clamp(16px, 2.1vw, 18px); color: var(--muted); }
+.step-nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 32px 0 0; }
+.step-nav a { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); text-decoration: none; font-size: 14px; font-weight: 600; }
+.step-nav a span { font: 700 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--accent); }
+.step-nav a:hover { border-color: var(--accent); }
+
+.step { scroll-margin-top: 60px; padding: 72px 0; }
+.step-in { display: grid; gap: 32px; align-items: center; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 960px) {
+  .step-in { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 56px; }
+  .step-in.flip .vid { order: 2; }
+}
+.vid { margin: 0; }
+.vid video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border: 1px solid var(--line); border-radius: var(--radius); background: #0b0d14; box-shadow: var(--shadow); }
+.vid figcaption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.txt .num { font: 700 13px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .1em; color: var(--accent); margin: 0; }
+.txt h2 { text-align: left; font-size: clamp(28px, 3.6vw, 40px); margin-top: 8px; }
+.txt .kicker { margin: 10px 0 0; font-size: 19px; font-weight: 600; }
+.txt p:not(.num):not(.kicker) { color: var(--muted); margin: 14px 0 0; }
+.txt .ticks { margin: 18px 0 24px; gap: 12px; }
+.txt .ticks li { position: relative; padding-left: 26px; color: var(--muted); font-size: 15px; }
+.txt .ticks li::before { position: absolute; left: 0; margin: 0; }

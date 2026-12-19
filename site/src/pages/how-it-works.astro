@@ -1,0 +1,159 @@
+---
+// Walkthrough page (https://onelab-x.github.io/vigil/how-it-works/): one short video and a plain explanation per step.
+// Videos are rendered from video/ (HyperFrames) into public/videos/; the text mirrors docs/wiki.
+import "../styles/site.css";
+import "../styles/how.css";
+import SiteNav from "../components/SiteNav.astro";
+import SiteFooter from "../components/SiteFooter.astro";
+const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
+const repo = "https://github.com/OneLab-X/vigil";
+const doc = (p: string) => `${base}docs/${p}/`;
+
+const steps = [
+  {
+    id: "collect", n: "01", t: "Collect", kicker: "Read-only signals from your clouds and tools",
+    p: "Vigil connects to Google Cloud, AWS, Azure, Okta, Datadog and New Relic with read-only access and pulls their audit and platform logs on a schedule — incrementally, with checkpoints. Each record is mapped into one event schema, so the same rules can run across providers.",
+    points: [
+      "Keyless where the cloud supports it: workload identity, instance roles and managed identity instead of long-lived keys.",
+      "A connection test flags over-privileged credentials before anything is ingested.",
+      "The original record is stored write-once and hash-verified, so evidence can’t be quietly changed later.",
+    ],
+    link: { h: doc("connections"), l: "Connect a source" },
+    alt: "Animated walkthrough: six log sources feed one normalized event, followed by the Add connection screen.",
+  },
+  {
+    id: "detect", n: "02", t: "Detect", kicker: "Deterministic rules decide what is suspicious",
+    p: "Detection runs versioned rules over the normalized events. Every rule has an ID, a severity, MITRE ATT&CK techniques and an approval status. No AI decides whether something is a finding, so the same events always give the same result.",
+    points: [
+      "A built-in rule set is installed for every organization; Sigma rules can be imported in their JSON form.",
+      "Behavioural rules measure how an actor behaves — request rate, machine-regular timing, sequential-id enumeration, retrying after a denial.",
+      "Rules proposed by agents stay disabled until a person approves them.",
+    ],
+    link: { h: doc("detection-rules"), l: "Detection rules" },
+    alt: "Animated walkthrough: events stream past a detection rule; a match becomes a high-severity finding, then the Detection rules screen.",
+  },
+  {
+    id: "correlate", n: "03", t: "Correlate", kicker: "Many alerts, one campaign",
+    p: "Attackers rotate IPs, identities and keys so each action looks like noise. Vigil joins findings that share an actor, key, client or target into a single campaign and keeps a scored reason for every link, so you can see why the pieces belong together.",
+    points: [
+      "A kill-chain stage and a timeline per actor for every campaign.",
+      "An entity graph that links actors and infrastructure to detections and targets.",
+      "Behaviour is described, never attributed: Vigil doesn’t claim which AI model or tool is behind an attack.",
+    ],
+    link: { h: doc("incidents"), l: "Work an incident" },
+    alt: "Animated walkthrough: eight IP addresses are linked through one access key into a single campaign, then the entity graph screen.",
+  },
+  {
+    id: "investigate", n: "04", t: "Investigate", kicker: "AI that shows its evidence",
+    p: "Two agents work each case: a Detection Analyst triages, and an Investigation Analyst gathers evidence and returns a structured verdict. Agents hold no database or cloud credentials. They reach data only through a broker of allowlisted tools and see masked identifiers by default.",
+    points: [
+      "Verdicts keep observed facts, hypotheses and unknowns apart.",
+      "Every claim must cite an event the agent actually retrieved. Output that cites unseen events or invents IPs is rejected.",
+      "Bring your own model: Gemini, Anthropic, OpenAI or any OpenAI-compatible endpoint such as Ollama.",
+    ],
+    link: { h: doc("ai-investigations"), l: "AI investigations" },
+    alt: "Animated walkthrough: an agent calls broker tools, produces a verdict with observed, hypothesis and unknown sections, and every claim cites an event, followed by the incident AI trace screen.",
+  },
+  {
+    id: "respond", n: "05", t: "Respond", kicker: "From “what happened” to “what do I do”",
+    p: "Vigil shows how far the attack got. With the optional read-only inventory of GCP, AWS and Azure permissions, it also shows what the incident’s identities could reach next and which control cuts each path. It then drafts a response plan with copy-ready commands.",
+    points: [
+      "Attack paths run from a compromised identity to your secrets and admin rights.",
+      "You run the commands. Vigil never executes them or changes your cloud.",
+      "After you mark a step done, Vigil verifies it from logs or a fresh inventory.",
+    ],
+    link: { h: doc("exposure"), l: "Exposure and attack paths" },
+    alt: "Animated walkthrough: an attack path from a compromised key to secrets and project admin is cut by removing one permission, then a response plan with a copy-ready command, followed by the response screen.",
+  },
+  {
+    id: "decide", n: "06", t: "Decide & learn", kicker: "People make the call",
+    p: "Verdicts and response plans wait for a person to approve them; for critical incidents that takes two different people, and the submitter can’t be one of them. Analyst feedback can become organizational memory — trusted identities, known false positives, lessons — but only after a different person approves it.",
+    points: [
+      "Approved knowledge is searchable by agents in later investigations.",
+      "Rejected and expired entries stay visible for audit.",
+      "A hash-chained audit log records every change.",
+    ],
+    link: { h: doc("security-knowledge"), l: "Security knowledge" },
+    alt: "Animated walkthrough: two admins approve a critical response plan, and a proposed knowledge entry becomes active after a different person approves it, followed by the campaign verdict screen.",
+  },
+];
+---
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>How Vigil works — six steps from cloud signal to human decision</title>
+  <meta name="description" content="Watch each step of Vigil: collect read-only signals, detect with deterministic rules, correlate into campaigns, investigate with evidence-backed AI, respond with a human-approved plan, then decide and learn." />
+  <meta property="og:title" content="How Vigil works" />
+  <meta property="og:description" content="Six short videos: from read-only cloud signals to a human-approved decision." />
+  <meta property="og:image" content={new URL(`${base}videos/correlate.jpg`, Astro.site).href} />
+  <meta name="theme-color" content="#4f46e5" />
+  <link rel="icon" href={`${base}favicon.svg`} type="image/svg+xml" />
+  <link rel="canonical" href={new URL(`${base}how-it-works/`, Astro.site).href} />
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <SiteNav />
+
+  <main id="main">
+    <section class="how-hero">
+      <div class="wrap">
+        <p class="eyebrow">How it works</p>
+        <h1>Six steps from cloud signal to <em>human decision.</em></h1>
+        <p class="lede">Each step is a short video and a plain explanation. Detection and correlation are deterministic. AI helps investigate; it never decides or acts on its own. The screens at the end of each video are from a demo installation with synthetic data.</p>
+        <nav class="step-nav" aria-label="Steps">
+          {steps.map((s) => <a href={`#${s.id}`}><span>{s.n}</span>{s.t}</a>)}
+        </nav>
+      </div>
+    </section>
+
+    {steps.map((s, i) => (
+      <section id={s.id} class={`sec step${i % 2 ? " alt" : ""}`} aria-labelledby={`${s.id}-h`}>
+        <div class={`wrap step-in${i % 2 ? " flip" : ""}`}>
+          <figure class="vid">
+            <video controls muted loop playsinline preload="none" poster={`${base}videos/${s.id}.jpg`} aria-label={s.alt} width="1920" height="1080">
+              <source src={`${base}videos/${s.id}.mp4`} type="video/mp4" />
+              <p>Your browser can’t play this video. <a href={`${base}videos/${s.id}.mp4`}>Download the MP4</a>.</p>
+            </video>
+            <figcaption>{s.alt}</figcaption>
+          </figure>
+          <div class="txt">
+            <p class="num">STEP {s.n} OF 06</p>
+            <h2 id={`${s.id}-h`}>{s.t}</h2>
+            <p class="kicker">{s.kicker}</p>
+            <p>{s.p}</p>
+            <ul class="ticks">{s.points.map((p) => <li>{p}</li>)}</ul>
+            <a class="btn" href={s.link.h}>{s.link.l} →</a>
+          </div>
+        </div>
+      </section>
+    ))}
+
+    <section class="final">
+      <div class="wrap final-in">
+        <h2>See it on your own clouds.</h2>
+        <div class="cta">
+          <a class="btn primary" href={`${base}docs/getting-started/`}>Get started</a>
+          <a class="btn ghost" href={repo}>Star on GitHub</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <SiteFooter />
+
+  <script>
+    // Play a video while it is on screen (muted, never for people who prefer reduced motion); pause when it leaves.
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const vids = [...document.querySelectorAll<HTMLVideoElement>(".vid video")];
+    if (!reduce && "IntersectionObserver" in window) {
+      const io = new IntersectionObserver((entries) => entries.forEach((e) => {
+        const v = e.target as HTMLVideoElement;
+        if (e.isIntersecting) v.play().catch(() => {}); else v.pause();
+      }), { threshold: 0.6 });
+      vids.forEach((v) => io.observe(v));
+    }
+  </script>
+</body>
+</html>

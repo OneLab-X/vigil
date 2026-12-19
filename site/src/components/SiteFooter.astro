@@ -1,0 +1,17 @@
+---
+const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
+const repo = "https://github.com/OneLab-X/vigil";
+---
+<footer class="foot">
+  <div class="wrap foot-in">
+    <span>© OneLab-X · Vigil is open source under Apache-2.0</span>
+    <nav aria-label="Footer">
+      <a href={`${base}how-it-works/`}>How it works</a>
+      <a href={`${base}docs/`}>Docs</a>
+      <a href={repo}>GitHub</a>
+      <a href={`${repo}/blob/main/CHANGELOG.md`}>Changelog</a>
+      <a href={`${repo}/security/policy`}>Security</a>
+      <a href={`${repo}/blob/main/LICENSE`}>License</a>
+    </nav>
+  </div>
+</footer>
